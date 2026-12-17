@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF Ekstre & Taksit Güncelleyici</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0b1120;
+    color: #e2e8f0;
+    margin: 0;
+    padding: 14px;
+    line-height: 1.4;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  .card {
+    background: #111827;
+    border: 1px solid #1f2937;
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+  }
+  h1, h2 { margin: 0 0 8px; font-size: 17px; color: #f8fafc; font-weight: 700; }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    align-items: end;
+    margin-bottom: 14px;
+  }
+  label {
+    font-size: 12px;
+    color: #9ca3af;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-weight: 500;
+  }
+  select, input[type="text"], input[type="file"], button {
+    width: 100%;
+    height: 40px;
+    background: #0b1120;
+    color: #f8fafc;
+    border: 1px solid #374151;
+    border-radius: 10px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  input[type="file"] { padding: 7px 10px; }
+  button.primary {
+    background: #7c3aed;
+    border-color: #8b5cf6;
+    cursor: pointer;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  button.primary:hover:not(:disabled) { background: #6d28d9; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .muted { color: #9ca3af; font-size: 12px; margin: 0 0 12px; }
+  .summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 10px 12px;
+    background: #0b1120;
+    border: 1px solid #1f2937;
+    border-radius: 10px;
+    font-size: 13px;
+    margin-top: 12px;
+  }
+  .check-bar {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    border: 1px solid #1f2937;
+    background: #0b1120;
+  }
+  .check-bar.ok  { border-color: rgba(16,185,129,.5); color: #6ee7b7; }
+  .check-bar.bad { border-color: rgba(239,68,68,.6);  color: #fca5a5; }
+  .status-box {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #0b1120;
+    border: 1px solid #1f2937;
+    font-size: 13px;
+    color: #cbd5e1;
+  }
+  .debug-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #050811;
+    border: 1px dashed #334155;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: #94a3b8;
+    max-height: 180px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-top: 10px;
+    border-radius: 10px;
+    border: 1px solid #1f2937;
+  }
+  table {
+    width: 100%;
+    min-width: 460px;
+    border-collapse: collapse;
+    font-size: 13px;
+    table-layout: fixed;
+  }
+  th, td {
+    padding: 10px 8px;
+    border-bottom: 1px solid #1f2937;
+    vertical-align: middle;
+  }
+  th {
+    background: #0f172a;
+    color: #9ca3af;
+    font-weight: 600;
+    font-size: 12px;
+    text-align: left;
+    white-space: nowrap;
+  }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  th.center, td.center { text-align: center; white-space: nowrap; }
+  td.name-col {
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    color: #f1f5f9;
+  }
+  tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(124, 58, 237, 0.22);
+    color: #ddd6fe;
+    border: 1px solid rgba(139, 92, 246, 0.45);
+    white-space: nowrap;
+  }
+  .badge.done {
+    background: rgba(100, 116, 139, 0.22);
+    color: #cbd5e1;
+    border-color: rgba(148, 163, 184, 0.35);
+  }
+  .top-links {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  a { color: #a78bfa; text-decoration: none; font-weight: 500; }
+  @media (max-width: 520px) {
+    body { padding: 10px; }
+    .card { padding: 12px; border-radius: 12px; }
+    table { min-width: 340px; font-size: 12px; }
+    th, td { padding: 8px 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-links">
+    <a href="index.html">← Ana Kokpite Dön</a>
+    <span class="muted" style="margin:0;">Kayıtlı Taksit: <strong id="activeInstCount">0</strong></span>
+  </div>
+
+  <div class="card">
+    <h1>Yapı Kredi PDF Ekstre ile Borç & Taksit Güncelle</h1>
+    <p class="muted">Seçili döneme yansıyan tüm taksitleri (son taksidi dahil) listeler; sonraki aylara kalan taksit sayısını <code>toplam - mevcut</code> olarak gösterir. <b>İki tür PDF okunur:</b> internet şubesindeki "Güncel Dönem İşlemleri" sayfası ve resmi "Hesap Özeti" (ay sonu ekstresi). Dönem otomatik seçilir. <b>PDF'i indirirken:</b> Yazdır → Hedef: <b>"PDF olarak kaydet"</b> seçin ("Microsoft Print to PDF" metin katmanı bırakmaz, okunamaz). Tüm işlemler doğrudan Firebase veritabanına kaydedilir.</p>
+
+    <div class="controls">
+      <label>
+        Hedef Dönem (Ay)
+        <select id="targetYm"></select>
+      </label>
+
+      <label>
+        Kart Kalemi
+        <input type="text" id="cardName" value="Yapı Kredi kart">
+      </label>
+
+      <label>
+        PDF Ekstre / Hareket Dosyası
+        <input type="file" id="pdfInput" accept=".pdf,application/pdf">
+      </label>
+
+      <label>
+        <span>&nbsp;</span>
+        <button type="button" class="primary" id="saveBtn" disabled>Sıfırdan Güncelle</button>
+      </label>
+    </div>
+
+    <div id="statusBox" class="status-box">Veritabanı bağlanıyor...</div>
+
+    <div id="previewArea" style="display:none;">
+      <div class="summary-bar">
+        <div><span id="prevDebtLbl">Güncel Borç</span>: <strong id="prevDebt">0,00 ₺</strong></div>
+        <div>+ Provizyon: <strong id="prevProv">0,00 ₺</strong></div>
+        <div>= Karta Yazılacak: <strong id="prevCardTotal" style="color:#a78bfa;">0,00 ₺</strong></div>
+        <div>Dönem Taksit Adedi: <strong id="prevCount">0</strong></div>
+        <div>Dönem Taksit Toplamı: <strong id="prevMonthSum">0,00 ₺</strong></div>
+        <div>Tüm İşlem: <strong id="prevTxCount">0</strong></div>
+      </div>
+      <div id="checkBar" class="check-bar"></div>
+      <div class="table-wrap">
+        <table>
+          <colgroup>
+            <col style="width: 38px;">
+            <col>
+            <col style="width: 112px;">
+            <col style="width: 82px;">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="center">#</th>
+              <th>İşlem / Taksit Adı</th>
+              <th class="num">Dönem Tutarı</th>
+              <th class="center">Sonraki Ay</th>
+            </tr>
+          </thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+      <div id="debugBox" class="debug-box"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Veritabanındaki Mevcut Taksitler</h2>
+    <div class="table-wrap">
+      <table>
+        <colgroup>
+          <col>
+          <col style="width: 112px;">
+          <col style="width: 82px;">
+          <col style="width: 78px;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Taksit Adı</th>
+            <th class="num">Tutar</th>
+            <th class="center">Sonraki Ay</th>
+            <th class="center">Dönem</th>
+          </tr>
+        </thead>
+        <tbody id="dbInstBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDhJEBYQHPLO3cg5we4k5bJr6iS8R0Lem8",
+  authDomain: "ev-butce-71649.firebaseapp.com",
+  projectId: "ev-butce-71649",
+  storageBucket: "ev-butce-71649.firebasestorage.app",
+  messagingSenderId: "653178794124",
+  appId: "1:653178794124:web:f8aef94f4b9b4dbb998ba9"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+let parsedData = null;
+
+function fmtTl(n) {
+  return (+n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+}
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function addM(ym, n) {
+  let y = +ym.slice(0, 4), m = +ym.slice(5) - 1 + n;
+  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+  return y + '-' + String(m + 1).padStart(2, '0');
+}
+
+async function loadInitialState() {
+  const sel = document.getElementById('targetYm');
+  const now = new Date();
+  const curYm = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  const ymSet = new Set([curYm, addM(curYm, -1), addM(curYm, 1)]);
+
+  try {
+    const mSnap = await getDocs(collection(db, 'months'));
+    mSnap.forEach(d => ymSet.add(d.id));
+    const sortedYms = [...ymSet].sort().reverse();
+    sel.innerHTML = sortedYms.map(y => `<option value="${y}" ${y === curYm ? 'selected' : ''}>${y}</option>`).join('');
+
+    const instDoc = await getDoc(doc(db, 'meta', 'installments'));
+    const list = instDoc.exists() ? (instDoc.data().list || []) : [];
+    document.getElementById('activeInstCount').textContent = list.length;
+    const sortedInst = list.slice().sort((a, b) => (b.k - a.k) || (b.a - a.a));
+    document.getElementById('dbInstBody').innerHTML = sortedInst.map(row => `
+      <tr>
+        <td class="name-col">${escHtml(row.n)}</td>
+        <td class="num">${fmtTl(row.a)}</td>
+        <td class="center">
+          ${(+row.k) > 0
+            ? `<span class="badge">${row.k} ay</span>`
+            : `<span class="badge done">0 ay</span>`}
+        </td>
+        <td class="center">${escHtml(row.b || '')}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="4" style="text-align:center;color:#9ca3af;">Henüz kayıtlı taksit yok.</td></tr>';
+
+    document.getElementById('statusBox').textContent = 'Bir Yapı Kredi PDF dosyası (.pdf) seçin.';
+  } catch (err) {
+    document.getElementById('statusBox').textContent = 'Firestore bağlantı hatası: ' + err.message;
+  }
+}
+loadInitialState();
+
+/* ===== Yapı Kredi PDF ayrıştırıcı (koordinat tabanlı) ===== */
+function parseTrNum(s) {
+  if (s === undefined || s === null) return 0;
+  const c = String(s).replace(/[^\d.,+-]/g, '').replace(/\./g, '').replace(',', '.');
+  const v = parseFloat(c);
+  return Number.isFinite(v) ? v : 0;
+}
+
+async function readPdfPages(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    pages.push(tc.items
+      .filter(i => i.str && i.str.trim())
+      .map(i => ({ x: i.transform[4], y: i.transform[5], w: i.width || 0, s: i.str.trim() })));
+  }
+  return pages;
+}
+
+function pagesToLines(pages) {
+  const out = [];
+  for (const items of pages) {
+    const arr = items.slice().sort((a, b) => b.y - a.y || a.x - b.x);
+    let cur = null;
+    for (const it of arr) {
+      if (!cur || Math.abs(cur.y - it.y) > 2.5) { cur = { y: it.y, a: [] }; out.push(cur); }
+      cur.a.push(it);
+    }
+  }
+  return out.map(l => l.a.sort((p, q) => p.x - q.x).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim());
+}
+
+function findHeaderCols(items) {
+  const pick = pred => items.filter(pred).sort((a, b) => a.y - b.y)[0];
+  const sek = pick(i => i.s === 'Sektör');
+  const tut = pick(i => i.s === 'Tutar');
+  const kart = pick(i => i.s === 'Kart No');
+  const puan = pick(i => i.s === 'Puan');
+  const kal = pick(i => /^Kalan Tutar/.test(i.s));
+  const isl = pick(i => i.s === 'İşlemler');
+  return {
+    name:   [(isl ? isl.x : 86) - 12, (sek ? sek.x : 202) - 3],
+    sector: [(sek ? sek.x : 202) - 3, (tut ? tut.x : 317) - 30],
+    amount: [(tut ? tut.x : 317) - 30, (kart ? kart.x : 347) - 2],
+    card:   [(kart ? kart.x : 347) - 2, (puan ? puan.x : 413) - 3],
+    kalan:  [(kal ? kal.x : 442) - 6, (kal ? kal.x : 442) + 60]
+  };
+}
+
+const MERCHANT_ALIAS = [
+  [/ÜNİVERSİT|UNIVERSIT/i, 'İstanbul Üniversitesi'],
+  [/ÖLÇME|OLCME/i, 'ÖSYM'],
+  [/\bGAP\b/i, 'GAP'],
+  [/SHOPIER/i, 'Shopier'],
+  [/WAIKIKI/i, 'LC Waikiki'],
+  [/AMAZON/i, 'Amazon'],
+  [/DOLAP/i, 'Dolap'],
+  [/\bHDI\b/i, 'HDI Sigorta'],
+  [/SOMPO/i, 'Sompo Sigorta'],
+  [/ALLIANZ/i, 'Allianz Emeklilik'],
+  [/CILEK/i, 'Çilek Mobilya'],
+  [/OBILET/i, 'Obilet'],
+  [/ENUYGUN/i, 'Enuygun'],
+  [/A-?101/i, 'A-101'],
+  [/ARMAGAN|ARMAĞAN/i, 'Armağan Oyuncak'],
+  [/TOYZZ/i, 'Toyzz Shop'],
+  [/TRENDYOL/i, 'Trendyol'],
+  [/MUDO/i, 'Mudo'],
+  [/PENT[İI]/i, 'Penti'],
+  [/EBEBEK|E-BEBEK/i, 'e-bebek'],
+  [/M[İI]GROS/i, 'Migros'],
+  [/(?:^|[^A-Za-zÇĞİÖŞÜçğıöşü0-9])B[İI]M(?![A-Za-zÇĞİÖŞÜçğıöşü0-9])/i, 'BİM'],
+  [/(?:^|[^A-Za-zÇĞİÖŞÜçğıöşü0-9])[ŞS]OK(?![A-Za-zÇĞİÖŞÜçğıöşü0-9])/i, 'Şok'],
+  [/F[İI]LE\s+F[İI]LE/i, 'File Market'],
+  [/GETIR/i, 'Getir'],
+  [/MC\s*DONALDS/i, "McDonald's"],
+  [/NETFLIX/i, 'Netflix'],
+  [/SP[OÖ]T[İI]FY/i, 'Spotify'],
+  [/APPLE\.COM/i, 'Apple'],
+  [/STEAMGAMES/i, 'Steam'],
+  [/PROXYSCRAP/i, 'ProxyScrape (Paddle)'],
+  [/UDEMY/i, 'Udemy'],
+  [/HOSTINGER/i, 'Hostinger'],
+  [/GOOGLECLOUD/i, 'Google Cloud'],
+  [/SUTAS|SÜTAŞ/i, 'Sütaş'],
+  [/VODAFONE/i, 'Vodafone'],
+  [/HAYATSU|PARAT[İI]/i, 'Parati Hayatsu (Su)'],
+  [/PETROL[İI]VE/i, 'Petrolive'],
+  [/TRUVA/i, 'Truva Petrol']
+];
+
+function cleanName(raw) {
+  const s = String(raw || '')
+    .replace(/\(BEKLEYEN PROV[İI]ZYON\)/gi, ' ')
+    .replace(/[\d.,]+\s*TL['’]?\s*lik.*$/i, ' ')
+    .replace(/Islem\s+Tutari.*$/i, ' ')
+    .replace(/\s+/g, ' ').trim();
+  for (const [re, nice] of MERCHANT_ALIAS) if (re.test(s)) return nice;
+  const t = s
+    .replace(/\b(TR|GB|GBR|GBGB|IR|IRIR|NICY|WAUS|CAUS|ISTANBUL|İSTANBUL|ANKARA|ADANA|AKSARAY|BURSA|MUĞLA|SİVAS|LONDON|LARNACA|CORK|BELLEVUE)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return (t.replace(/[.\s]+$/, '') || s || 'İşlem').slice(0, 40);
+}
+
+function categorize(sector, name) {
+  const n = String(name || '').toUpperCase(), s = String(sector || '').toUpperCase();
+  if (/TOYZZ|ARMAGAN|ARMAĞAN|BEBEK|KARAMELA|KIDS/.test(n)) return '🧸 Çocuk';
+  if (/MUDO|PENT[İI]|WAIKIKI|\bGAP\b/.test(n)) return '👕 Giyim';
+  if (/OBILET|ENUYGUN/.test(n) || /SEYAHAT/.test(s)) return '✈️ Seyahat';
+  if (/BENZIN|YAKIT/.test(s) || /PETROL|TRUVA/.test(n)) return '⛽ Akaryakıt';
+  if (/SIGORTA|EMEKL/.test(s) || /ALLIANZ|SOMPO|HDI/.test(n)) return '🛡️ Sigorta & Emeklilik';
+  if (/MARKET|GIDA/.test(s)) return '🛒 Market & Gıda';
+  if (/YEMEK/.test(s)) return '🍔 Yeme & İçme';
+  if (/TELEKOM/.test(s)) return '📞 Telekom';
+  if (/GIYIM/.test(s)) return '👕 Giyim';
+  if (/EGITIM/.test(s)) return '📚 Eğitim';
+  if (/KAMU/.test(s)) return '🏛️ Kamu & Vergi';
+  if (/SAGLIK/.test(s)) return '💊 Sağlık';
+  if (/MOBILYA|ELEKTRIK/.test(s)) return '🛋️ Ev & Elektronik';
+  if (/PAZARYER/.test(s)) return '📦 Online Alışveriş';
+  if (/HIZMET/.test(s)) return /GOOGLE|APPLE|NETFLIX|SPOT|STEAM|UDEMY|HOSTINGER|PADDLE|PROXY|IYZICO|XIAOMI/.test(n) ? '📱 Dijital & Abonelik' : '🧾 Diğer Hizmetler';
+  if (/FA[İI]Z|UCRET|ÜCRET/.test(n)) return '🧾 Faiz & Ücretler';
+  if (/OYUNCAK/.test(n)) return '🧸 Çocuk';
+  if (/[ÖO]SYM/.test(n)) return '🏛️ Kamu & Vergi';
+  if (/[ÜU]N[İI]VERS[İI]T|OKUL|KURS|AKADEM[İI]/.test(n)) return '📚 Eğitim';
+  if (/MOB[İI]LYA|[ÇC][İI]LEK|IKEA|BELLONA|HIRDAVAT/.test(n)) return '🛋️ Ev & Elektronik';
+  if (/SPOR|F[İI]TNESS|OYUN|GALAKT[İI]K|B[İI]LET[İI]N|S[İI]NEMA/.test(n)) return '🎟️ Eğlence & Spor';
+  if (/KEBA|TAVACI|LOKANTA|OCAKBA[ŞS]I|K[ÖO]FTE|[ÖO]ZKANLAR|KIR D[ÜU][ĞG]/.test(n)) return '🍔 Yeme & İçme';
+  if (/B[İI]GJOY/.test(n)) return '📦 Online Alışveriş';
+  if (/NAK[İI]T/.test(n)) return '💵 Nakit Çekim';
+  if (/PETROL|AKARYAKIT|TRUVA|OPET|SHELL/.test(n)) return '⛽ Akaryakıt';
+  if (/M[İI]GROS|(?:^|\s)B[İI]M(?:\s|$)|(?:^|\s)[ŞS]OK(?:\s|$)|A-?101|F[İI]LE|PAYCELL|GETIR|ACAR ET|EKMEK|F[İI]RIN|MARKET|GIDA|BAKKAL|MANAV|KASAP|TAVUK|AKSA GROSS/.test(n)) return '🛒 Market & Gıda';
+  if (/STARBUCKS|MC ?DONALD|P[İI]LAV|KAFE|LOKANTA|PASTANE|D[ÖO]NER|KEBAP|S[İI]M[İI]T|TATLI|DONDURMA|RESTORAN|YIYECEK|KAHVE|FITNESS/.test(n)) return '🍔 Yeme & İçme';
+  if (/APPLE|GOOGLE|NETFLIX|DISNEY|SPOT[İI]FY|STEAM|HOSTINGER|UDEMY|HETZNER|CAPTCHA|PADDLE|PROXYSCRAP|AMAZON PRIME|XIAOMI/.test(n)) return '📱 Dijital & Abonelik';
+  if (/VODAFONE|TURKCELL|T[ÜU]RK TELEKOM/.test(n)) return '📞 Telekom';
+  if (/TRENDYOL|AMAZON|SHOPIER|DOLAP|HEPS[İI]BURADA/.test(n)) return '📦 Online Alışveriş';
+  if (/ALLIANZ|SOMPO|\bHDI\b|S[İI]GORTA/.test(n)) return '🛡️ Sigorta & Emeklilik';
+  if (/WAIKIKI|\bGAP\b|PENT[İI]|MUDO|ZARA|G[İI]Y[İI]M/.test(n)) return '👕 Giyim';
+  if (/ECZANE|HASTANE|TIP MERK|SA[ĞG]LIK/.test(n)) return '💊 Sağlık';
+  return '📝 Diğer';
+}
+
+/* ===== Resmi "Hesap Özeti" PDF'i ===== */
+const TR_MONTHS = { ocak: 1, 'şubat': 2, mart: 3, nisan: 4, 'mayıs': 5, haziran: 6, temmuz: 7, 'ağustos': 8, 'eylül': 9, ekim: 10, 'kasım': 11, 'aralık': 12 };
+function parseTrDateLong(s) {
+  const m = String(s).trim().match(/^(\d{1,2})\s+([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(\d{4})$/);
+  if (!m) return null;
+  const mo = TR_MONTHS[m[2].toLocaleLowerCase('tr-TR')];
+  return mo ? { d: +m[1], m: mo, y: +m[3] } : null;
+}
+function isFormatB(pages) {
+  const has = t => pages.some(p => p.some(i => i.s === t));
+  if (has('Sektör')) return false;
+  if (has('Tutar(TL)')) return true;
+  const txt = pagesToLines(pages).join('\n');
+  return /Dönem\s+Borcu/.test(txt) && !/Güncel\s+Borç/.test(txt);
+}
+function parseStatementB(pages) {
+  const lines = pagesToLines(pages);
+  const fullText = lines.join('\n');
+  const num = '([\\d.]+,\\d{2})';
+  const g = re => { const m = fullText.match(re); return m ? parseTrNum(m[1]) : 0; };
+  const totalDebt = g(new RegExp('Dönem\\s+Borcu\\s*:?\\s*' + num));
+  const kalanTaksitHdr = g(new RegExp('Kalan\\s+Toplam\\s+Taksit\\s+Tutarı\\s*:?\\s*' + num));
+  const spendRef = g(new RegExp('Dönem\\s+İçi\\s+Harcamalar\\s*:?\\s*' + num));
+  let detectedYm = '';
+  const km = fullText.match(/Hesap\s+Kesim\s+Tarihi\s*:?\s*(\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s+\d{4})/i);
+  if (km) {
+    const d = parseTrDateLong(km[1]);
+    if (d) {
+      let y = d.y, mo = d.m; if (d.d <= 10) { mo--; if (mo < 1) { mo = 12; y--; } }
+      detectedYm = `${y}-${String(mo).padStart(2, '0')}`;
+    }
+  }
+
+  const AMT = /^[+-]?\d{1,3}(?:\.\d{3})*,\d{2}$|^[+-]?\d+,\d{2}$/;
+  const DETAIL = /([\d.]+(?:,\d{1,2})?)\s*TL['’]?\s*lik\s+işlemin\s+(\d+)\s*\/\s*(\d+)\s*taksidi/i;
+  const rows = [];
+  const cardTotals = { main: 0, ek: 0 };
+  let prevDebt = 0, paySum = 0, curEk = false, lastRow = null;
+
+  for (const items of pages) {
+    const evs = [];
+    items.forEach(i => {
+      if (/^:\s*5258\s*64/.test(i.s) || /^:?\s*525864/.test(i.s)) evs.push({ y: i.y, t: 'card', ek: /9914/.test(i.s) });
+      else if (i.s === 'TOPLAM') evs.push({ y: i.y, t: 'total' });
+      else if (DETAIL.test(i.s)) evs.push({ y: i.y, t: 'detail', it: i });
+      else if (/^ÖNCEKİ DÖNEM HESAP ÖZETİ BORCU/.test(i.s)) evs.push({ y: i.y, t: 'prev' });
+    });
+    const ylines = [];
+    items.slice().sort((a, b) => b.y - a.y).forEach(i => { const l = ylines.find(l => Math.abs(l.y - i.y) < 2); if (l) l.its.push(i); else ylines.push({ y: i.y, its: [i] }); });
+    ylines.forEach(l => {
+      const left = l.its.filter(i => i.x < 100).sort((a, b) => a.x - b.x).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+      const dm = left.match(/(\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s+\d{4})/);
+      if (dm && parseTrDateLong(dm[1])) evs.push({ y: l.y, t: 'row', dateText: dm[1] });
+    });
+    evs.sort((a, b) => b.y - a.y);
+    const lineOf = (y) => items.filter(i => Math.abs(i.y - y) < 2);
+    for (const ev of evs) {
+      const ln = lineOf(ev.y);
+      if (ev.t === 'card') { curEk = ev.ek; continue; }
+      if (ev.t === 'prev') { const a = ln.find(i => i.x + i.w > 380 && i.x + i.w <= 445 && AMT.test(i.s)); if (a) prevDebt = parseTrNum(a.s); continue; }
+      if (ev.t === 'total') { const a = ln.find(i => i.x + i.w > 380 && i.x + i.w <= 445 && AMT.test(i.s)); if (a) cardTotals[curEk ? 'ek' : 'main'] = parseTrNum(a.s); continue; }
+      if (ev.t === 'detail') {
+        const m = ev.it.s.match(DETAIL);
+        if (lastRow && !lastRow.cycle) lastRow.cycle = { cur: +m[2], tot: +m[3], orig: parseTrNum(m[1]) };
+        continue;
+      }
+      const dd = parseTrDateLong(ev.dateText);
+      const desc = ln.filter(i => i.x >= 100 && i.x + i.w <= 380).sort((a, b) => a.x - b.x).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+      const amtIt = ln.find(i => i.x + i.w > 380 && i.x + i.w <= 445 && AMT.test(i.s));
+      const kalIt = ln.find(i => i.x >= 445 && i.x + i.w <= 535 && /\d,\d{2}\s*\/\s*\d+/.test(i.s));
+      lastRow = { d: `${String(dd.d).padStart(2, '0')}/${String(dd.m).padStart(2, '0')}/${dd.y}`, desc, raw: amtIt ? amtIt.s : '', ek: curEk, cycle: null, kalan: kalIt ? parseTrNum(kalIt.s.split('/')[0]) : null };
+      rows.push(lastRow);
+    }
+  }
+
+  const tx = [], installments = [], debugRows = [], pending = [];
+  for (const r of rows) {
+    if (!r.raw) continue;
+    const plus = r.raw[0] === '+';
+    const amt = parseTrNum(r.raw);
+    if (plus && /ÖDEME|ODEME/i.test(r.desc)) { paySum += amt; continue; }
+    const card = r.ek ? 'Ek (Elif)' : 'Asıl (Furkan)';
+    const base = cleanName(r.desc);
+    const cat = categorize('', base + ' ' + r.desc);
+    if (plus) {
+      tx.push({ d: r.d, n: base + ' (iade)', a: -Math.abs(amt), t: 'N', k: '', card, cat });
+      if (r.cycle) pending.push({ neg: true, base, amt: Math.abs(amt), ek: r.ek, cycle: r.cycle });
+      continue;
+    }
+    if (r.cycle) {
+      const remaining = r.cycle.tot - r.cycle.cur;
+      const kalanTutar = r.kalan !== null ? r.kalan : Math.round(amt * remaining * 100) / 100;
+      tx.push({ d: r.d, n: base, a: amt, t: 'T', k: `${r.cycle.cur}/${r.cycle.tot}`, card, cat });
+      pending.push({ neg: false, base, amt, ek: r.ek, cycle: r.cycle, remaining, kalanTutar, date: r.d, txIdx: tx.length - 1 });
+    } else {
+      tx.push({ d: r.d, n: base, a: amt, t: 'N', k: '', card, cat });
+    }
+  }
+  const cancelled = new Set();
+  pending.filter(p => p.neg).forEach(n => {
+    const i = pending.findIndex((p, ix) => !p.neg && !cancelled.has(ix) && p.base === n.base && p.ek === n.ek && Math.abs(p.amt - n.amt) < 0.01);
+    if (i >= 0) cancelled.add(i);
+  });
+  pending.forEach((p, ix) => {
+    if (p.neg || cancelled.has(ix)) return;
+    const name = p.base + (p.ek ? ' (Ek Kart)' : '');
+    installments.push({ name, amount: p.amt, remaining: p.remaining, total: p.cycle.tot, kalanTutar: p.kalanTutar, rawCycle: `${p.cycle.cur}/${p.cycle.tot}`, ek: p.ek, date: p.date });
+    debugRows.push(`[${p.cycle.cur}/${p.cycle.tot}] ${p.date} ${name} => ${p.amt.toFixed(2)} | kalan ${p.remaining} ay (${p.kalanTutar.toFixed(2)})`);
+  });
+
+  const r2 = v => Math.round(v * 100) / 100;
+  const sumNT = r2(tx.reduce((s, x) => s + x.a, 0));
+  const sumMonth = r2(installments.reduce((s, t) => s + t.amount, 0));
+  const sumKalan = r2(installments.reduce((s, t) => s + t.kalanTutar, 0));
+  const okSpend = spendRef > 0 ? Math.abs(sumNT - spendRef) < 0.05 : null;
+  const okKalan = kalanTaksitHdr > 0 ? Math.abs(sumKalan - kalanTaksitHdr) < 0.05 : null;
+  const devreden = r2(prevDebt - paySum);
+  const sumCard = ek => r2(tx.filter(x => (x.card === 'Ek (Elif)') === ek).reduce((s, x) => s + x.a, 0));
+  const okCards = (cardTotals.main > 0 || cardTotals.ek > 0)
+    ? (Math.abs(sumCard(false) + devreden - cardTotals.main) < 0.05 && Math.abs(sumCard(true) - cardTotals.ek) < 0.05) : null;
+  tx.sort((a, b) => b.a - a.a);
+  const statement = { items: tx, prev: prevDebt, tot: totalDebt, over: sumNT, at: new Date().toLocaleString('tr-TR') };
+  const skippedRows = rows.filter(r => !r.raw).map(r => `${r.d} ${r.desc}`);
+  return { format: 'B', skippedRows, totalDebt, detectedYm, installments, lines, debugRows, statement, tx,
+           sumMonth, sumKalan, donemTaksitHdr: 0, kalanTaksitHdr, okMonth: null, okKalan,
+           sumNT, sumProv: 0, provHdr: 0, okSpend, okProv: null, okCards, cardTotals, paySum, prevDebt, spendRef, devreden };
+}
+
+/* ===== Format A: Bireysel İnternet Şubesi "Güncel Dönem İşlemleri" ===== */
+function parseStatement(pages) {
+  if (isFormatB(pages)) return parseStatementB(pages);
+  const lines = pagesToLines(pages);
+  const fullText = lines.join('\n');
+
+  const num = '([\\d.]+,\\d{2})';
+  const gm = (re) => { const m = fullText.match(re); return m ? parseTrNum(m[1]) : 0; };
+  let totalDebt = gm(new RegExp('Dönem\\s+Borcu\\s*:?\\s*' + num)) ||
+                  gm(new RegExp('Güncel\\s+Borç\\s*:?\\s*' + num)) ||
+                  gm(new RegExp('Toplam\\s+Borç\\s*:?\\s*' + num));
+  const kalanTaksitHdr = gm(new RegExp('Kalan\\s+Taksit\\s+Toplamı\\s*:?\\s*' + num));
+  let donemTaksitHdr = 0;
+  const yi = lines.findIndex(l => /Yansıyacak/i.test(l));
+  if (yi >= 0) {
+    for (let k = yi; k <= yi + 2 && !donemTaksitHdr; k++) {
+      const m = (lines[k] || '').match(new RegExp(num + '\\s*TL', 'i'));
+      if (m) donemTaksitHdr = parseTrNum(m[1]);
+    }
+  }
+
+  let detectedYm = '';
+  const km = fullText.match(/Hesap\s+Kesim\s+Tarihi\s*:?\s*(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/i);
+  if (km) {
+    let y = parseInt(km[3], 10), mo = parseInt(km[2], 10);
+    if (/Güncel\s+Dönem/i.test(fullText)) {
+      mo++;
+      if (mo > 12) { mo = 1; y++; }
+    }
+    detectedYm = `${y}-${String(mo).padStart(2, '0')}`;
+  }
+
+  const C = findHeaderCols(pages[0] || []);
+  const DATE_RE = /^\d{1,2}[./]\d{1,2}[./]\d{4}$/;
+  const AMT_RE = /^([+-]?\d{1,3}(?:\.\d{3})*,\d{2}|[+-]?\d+,\d{2})(?:\s*TL)?$/;
+  const HDR_RE = /^(İşlemler|Sektör|Tutar|Kart No|Puan|Teklif|Slip|İşlem|Tarihi|Taksit|Kalan Tutar\s*\/?|Borcu|Önceki Dönem.*|Bireysel İnternet Şubesi.*|Yapı ve Kredi.*|www\.yapikredi.*|Büyük Mükellefler.*|Ticaret Sicil.*|Mersis No.*|İşletmenin Merkezi.*|D Blok.*|Tel:.*|Faks:.*|\d+\/\d+|https?:\/\/.*)$/;
+
+  let prevDebt = 0, paySum = 0;
+  const virtualItems = [];
+  let pageOffset = 0;
+
+  for (let p = 0; p < pages.length; p++) {
+    const items = pages[p];
+    const pC = findHeaderCols(items);
+    const prevItem = items.find(i => /^Önceki Dönem/i.test(i.s));
+    if (prevItem) {
+      const pa = items.filter(i => i.x >= pC.amount[0] && i.x < pC.amount[1] && Math.abs(i.y - prevItem.y) < 12 && AMT_RE.test(i.s))
+        .sort((a, b) => Math.abs(a.y - prevItem.y) - Math.abs(b.y - prevItem.y))[0];
+      if (pa) prevDebt = parseTrNum(pa.s.match(AMT_RE)[1]);
+    }
+
+    const hdrY = items.filter(i => i.s === 'İşlemler' || i.s === 'Tutar').map(i => i.y);
+    const tableTopY = hdrY.length ? Math.max(...hdrY) - 6 : 800;
+
+    for (const it of items) {
+      if (it.y > tableTopY) continue;
+      if (HDR_RE.test(it.s)) continue;
+      if (/^\d{2}:\d{2}:\d{2}$/.test(it.s)) continue;
+      if (/^\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}$/.test(it.s)) continue;
+      if (prevItem && Math.abs(it.y - prevItem.y) < 12) continue;
+
+      let normX = it.x;
+      if (it.x >= pC.kalan[0]) normX = C.kalan[0] + 2;
+      else if (it.x >= pC.card[0]) normX = C.card[0] + 2;
+      else if (it.x >= pC.amount[0]) normX = C.amount[0] + 2;
+      else if (it.x >= pC.sector[0]) normX = C.sector[0] + 2;
+      else if (it.x >= pC.name[0]) normX = C.name[0] + 2;
+
+      virtualItems.push({
+        x: normX,
+        origX: it.x,
+        vy: pageOffset - it.y,
+        s: it.s
+      });
+    }
+    pageOffset += 1000;
+  }
+
+  const amtTokens = virtualItems
+    .filter(i => i.x >= C.amount[0] && i.x < C.amount[1] && AMT_RE.test(i.s))
+    .sort((a, b) => a.vy - b.vy);
+
+  const dateTokens = virtualItems
+    .filter(i => i.x < C.name[0] && DATE_RE.test(i.s))
+    .sort((a, b) => a.vy - b.vy);
+
+  const installments = [];
+  const tx = [];
+  const debugRows = [];
+
+  for (let idx = 0; idx < amtTokens.length; idx++) {
+    const curAmt = amtTokens[idx];
+    const prevVy = idx > 0 ? amtTokens[idx - 1].vy : -1e9;
+    const nextVy = idx + 1 < amtTokens.length ? amtTokens[idx + 1].vy : 1e9;
+
+    const topBound = idx === 0 ? curAmt.vy - 35 : (prevVy + curAmt.vy) / 2;
+    const botBound = idx === amtTokens.length - 1 ? curAmt.vy + 45 : (curAmt.vy + nextVy) / 2;
+
+    const band = virtualItems.filter(i => i.vy >= topBound && i.vy < botBound);
+    const inCol = c => band.filter(i => i.x >= c[0] && i.x < c[1])
+      .sort((a, b) => a.vy - b.vy || a.origX - b.origX);
+    const colTxt = c => inCol(c).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+
+    let matchedDate = '';
+    const nearbyDates = dateTokens.filter(d => d.vy <= curAmt.vy + 14 && d.vy >= curAmt.vy - 75);
+    if (nearbyDates.length) {
+      const clusterDates = dateTokens.filter(d => Math.abs(d.vy - nearbyDates[nearbyDates.length - 1].vy) < 48);
+      const clusterAmts = amtTokens.filter(a => a.vy >= clusterDates[0].vy - 15 && a.vy <= clusterDates[clusterDates.length - 1].vy + 65);
+      const posInCluster = clusterAmts.indexOf(curAmt);
+      const dTok = (clusterDates.length > 1 && posInCluster >= 0 && posInCluster < clusterDates.length)
+        ? clusterDates[posInCluster]
+        : nearbyDates[nearbyDates.length - 1];
+      const dmm = dTok.s.match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
+      matchedDate = `${String(dmm[1]).padStart(2, '0')}/${String(dmm[2]).padStart(2, '0')}/${dmm[3]}`;
+    }
+
+    const amtStr = curAmt.s.match(AMT_RE)[1];
+    let amount = parseTrNum(amtStr);
+    const nameTxt = colTxt(C.name);
+    const sectorTxt = colTxt(C.sector);
+    const cardTxt = colTxt(C.card);
+    const kalanTxt = colTxt(C.kalan);
+
+    const isEk = /9914|EL[İI]F|Ek\s*Kart/i.test(cardTxt);
+    const isProv = /BEKLEYEN\s+PROV/i.test(nameTxt);
+    const cardLabel = isEk ? 'Ek (Elif)' : 'Asıl (Furkan)';
+
+    const cm = nameTxt.match(/(\d+)\s*\/\s*(\d+)\s*taksidi/i);
+    const isRefund = /iade/i.test(nameTxt);
+
+    if (cm && !isRefund) {
+      const cur = parseInt(cm[1], 10), tot = parseInt(cm[2], 10);
+      if (!cur || !tot || tot < cur) continue;
+      const origM = nameTxt.match(/([\d.]+(?:,\d{1,2})?)\s*TL['’]?\s*lik/i);
+      const orig = origM ? parseTrNum(origM[1]) : 0;
+      const merchantRaw = origM ? nameTxt.slice(0, origM.index) : nameTxt.replace(cm[0], '');
+      if (!(amount > 0) && orig > 0) amount = Math.round(orig / tot * 100) / 100;
+      if (!(amount > 0)) continue;
+
+      const kalM = kalanTxt.match(/([\d.]+,\d{2})\s*TL\s*\/\s*(\d+)/i);
+      const remaining = tot - cur;
+      const kalanTutar = kalM ? parseTrNum(kalM[1]) : Math.round(amount * remaining * 100) / 100;
+      const base = cleanName(merchantRaw);
+      const name = base + (isEk ? ' (Ek Kart)' : '');
+
+      installments.push({ name, amount, remaining, total: tot, kalanTutar, rawCycle: `${cur}/${tot}`, ek: isEk, date: matchedDate });
+      tx.push({ d: matchedDate, n: base, a: amount, t: 'T', k: `${cur}/${tot}`, card: cardLabel, cat: categorize(sectorTxt, base) });
+      debugRows.push(`[${cur}/${tot}] ${matchedDate} ${name} => ${amount.toFixed(2)} | kalan ${remaining} ay (${kalanTutar.toFixed(2)})`);
+      continue;
+    }
+
+    if (!(Math.abs(amount) > 0)) continue;
+    const plus = /^\+/.test(amtStr);
+    if (plus && /ÖDEME|ODEME/i.test(nameTxt)) { paySum += amount; continue; }
+
+    const base = cleanName(nameTxt);
+    if (plus) {
+      tx.push({ d: matchedDate, n: base + ' (iade)', a: -Math.abs(amount), t: 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
+    } else {
+      tx.push({ d: matchedDate, n: base, a: amount, t: isProv ? 'B' : 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
+    }
+  }
+
+  const r2 = v => Math.round(v * 100) / 100;
+  const sumType = t => r2(tx.filter(x => x.t === t).reduce((s, x) => s + x.a, 0));
+  const sumNT = r2(sumType('N') + sumType('T'));
+  const sumProv = sumType('B');
+  let provHdr = 0;
+  const pi = lines.findIndex(l => /Bekleyen\s+Provizyon/i.test(l));
+  if (pi >= 0) {
+    for (let k = pi; k <= pi + 2 && !provHdr; k++) {
+      const m = (lines[k] || '').match(new RegExp(num + '\\s*TL', 'i'));
+      if (m) provHdr = parseTrNum(m[1]);
+    }
+  }
+  const okSpend = totalDebt > 0 ? Math.abs(sumNT - totalDebt) < 0.05 : null;
+  const okProv = provHdr > 0 ? Math.abs(sumProv - provHdr) < 0.05 : null;
+  tx.sort((a, b) => b.a - a.a);
+  const statement = { items: tx, prev: prevDebt, tot: totalDebt, over: sumNT, at: new Date().toLocaleString('tr-TR') };
+
+  const sumMonth = r2(installments.reduce((s, t) => s + t.amount, 0));
+  const sumKalan = r2(installments.reduce((s, t) => s + t.kalanTutar, 0));
+  const okMonth = donemTaksitHdr > 0 ? Math.abs(sumMonth - donemTaksitHdr) < 0.05 : null;
+  const okKalan = kalanTaksitHdr > 0 ? Math.abs(sumKalan - kalanTaksitHdr) < 0.05 : null;
+
+  return { totalDebt, detectedYm, installments, lines, debugRows, statement, tx,
+           sumMonth, sumKalan, donemTaksitHdr, kalanTaksitHdr, okMonth, okKalan,
+           sumNT, sumProv, provHdr, okSpend, okProv, paySum, prevDebt };
+}
+
+document.getElementById('pdfInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  const statusBox = document.getElementById('statusBox');
+  const saveBtn = document.getElementById('saveBtn');
+  const previewArea = document.getElementById('previewArea');
+
+  if (!file) return;
+
+  statusBox.textContent = 'PDF okunuyor ve taksitler ayrıştırılıyor...';
+  saveBtn.disabled = true;
+
+  try {
+    const pages = await readPdfPages(file);
+    const itemCount = pages.reduce((s, p) => s + p.length, 0);
+    if (itemCount < 20) {
+      throw new Error('Bu PDF\'te okunabilir metin yok (sayfalar resim/çizim olarak kaydedilmiş). Yazdır penceresinde hedef olarak "PDF olarak kaydet" seçin.');
+    }
+    const res = parseStatement(pages);
+    if (!res.tx.length && !res.installments.length) {
+      throw new Error(`PDF'te metin var ama tanıdığım bir ekstre düzeni bulunamadı.`);
+    }
+    parsedData = res;
+
+    if (res.detectedYm) {
+      const sel = document.getElementById('targetYm');
+      if (![...sel.options].some(o => o.value === res.detectedYm)) {
+        const opt = document.createElement('option');
+        opt.value = res.detectedYm;
+        opt.textContent = res.detectedYm;
+        sel.insertBefore(opt, sel.firstChild);
+      }
+      sel.value = res.detectedYm;
+    }
+
+    document.getElementById('prevDebt').textContent = fmtTl(res.totalDebt);
+    document.getElementById('prevDebtLbl').textContent = res.format === 'B' ? 'Dönem Borcu' : 'Güncel Borç';
+    document.getElementById('prevProv').textContent = fmtTl(res.sumProv);
+    document.getElementById('prevCardTotal').textContent = fmtTl(res.totalDebt + res.sumProv);
+    document.getElementById('prevCount').textContent = `${res.installments.length} adet`;
+    document.getElementById('prevMonthSum').textContent = fmtTl(res.sumMonth);
+    document.getElementById('prevTxCount').textContent = `${res.tx.length} adet`;
+
+    const chk = document.getElementById('checkBar');
+    const parts = [];
+    if (res.okMonth !== null) parts.push(`Dönem toplamı: okunan ${fmtTl(res.sumMonth)} / PDF ${fmtTl(res.donemTaksitHdr)} ${res.okMonth ? '✓' : '✗'}`);
+    if (res.okKalan !== null) parts.push(`Kalan taksit: okunan ${fmtTl(res.sumKalan)} / PDF ${fmtTl(res.kalanTaksitHdr)} ${res.okKalan ? '✓' : '✗'}`);
+    if (res.okSpend !== null) parts.push(res.format === 'B'
+      ? `İşlemler: ${fmtTl(res.sumNT)} / Dönem İçi Harcamalar ${fmtTl(res.spendRef)} ${res.okSpend ? '✓' : '✗'}`
+      : `Harcama (tek çekim + taksit): ${fmtTl(res.sumNT)} / Güncel Borç ${fmtTl(res.totalDebt)} ${res.okSpend ? '✓' : '✗'}`);
+    if (res.okCards !== null && res.okCards !== undefined) parts.push(`Kart toplamları (Asıl ${fmtTl(res.cardTotals.main)} · Ek ${fmtTl(res.cardTotals.ek)}) ${res.okCards ? '✓' : '✗'}`);
+    if (res.okProv !== null) parts.push(`Provizyon: ${fmtTl(res.sumProv)} / PDF ${fmtTl(res.provHdr)} ${res.okProv ? '✓' : '✗'}`);
+    const allOk = res.okMonth !== false && res.okKalan !== false && res.okSpend !== false && res.okProv !== false && res.okCards !== false && parts.length > 0;
+    chk.className = 'check-bar ' + (allOk ? 'ok' : 'bad');
+    chk.innerHTML = (allOk ? '✅ Doğrulandı — ' : (parts.length ? '⚠️ Toplamlar tutmuyor — ' : '⚠️ Üst bilgi toplamları bulunamadı — ')) + parts.join('<br>');
+
+    document.getElementById('previewBody').innerHTML = res.installments.map((t, idx) => `
+      <tr>
+        <td class="center">${idx + 1}</td>
+        <td class="name-col">${escHtml(t.name)} <span class="muted">(${t.rawCycle})</span></td>
+        <td class="num">${fmtTl(t.amount)}</td>
+        <td class="center">${t.remaining > 0 ? `<span class="badge">${t.remaining} ay</span>` : `<span class="badge done">0 ay</span>`}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('debugBox').textContent =
+      `Yakalanan Taksit: ${res.installments.length} | Toplam: ${fmtTl(res.sumMonth)}\n` +
+      res.debugRows.join('\n');
+
+    previewArea.style.display = 'block';
+    saveBtn.disabled = res.installments.length === 0;
+    statusBox.textContent = `Analiz tamamlandı. Borç ${fmtTl(res.totalDebt)} + provizyon ${fmtTl(res.sumProv)} = ${fmtTl(res.totalDebt + res.sumProv)} | Dönem Taksit: ${res.installments.length} adet.`;
+  } catch (err) {
+    statusBox.textContent = 'PDF okunurken hata oluştu: ' + err.message;
+  }
+});
+
+document.getElementById('saveBtn').addEventListener('click', async () => {
+  if (!parsedData) return;
+
+  if ((parsedData.okMonth === false || parsedData.okKalan === false || parsedData.okSpend === false || parsedData.okProv === false || parsedData.okCards === false) &&
+      !confirm('Okunan toplamlar PDF üst bilgisiyle tutmuyor. Yine de kaydedilsin mi?')) {
+    return;
+  }
+
+  const ym = document.getElementById('targetYm').value;
+  const cardName = document.getElementById('cardName').value.trim() || 'Yapı Kredi kart';
+  const autoName = cardName + ' (taksitler)';
+  const totalDebt = Math.round((parsedData.totalDebt + parsedData.sumProv) * 100) / 100;
+  const statusBox = document.getElementById('statusBox');
+  const saveBtn = document.getElementById('saveBtn');
+
+  saveBtn.disabled = true;
+  statusBox.textContent = 'Firestore veritabanı güncelleniyor...';
+
+  try {
+    // 1. Seçili ayın kart kalemini güncelle
+    const mRef = doc(db, 'months', ym);
+    const mSnap = await getDoc(mRef);
+    const mData = mSnap.exists() ? mSnap.data() : { status: 'open', income: 0, items: [] };
+    if (totalDebt > 0) {
+      const idx = mData.items.findIndex(i => i.n === cardName || i.n === autoName);
+      if (idx >= 0) {
+        mData.items[idx].n = cardName;
+        mData.items[idx].a = totalDebt;
+      } else {
+        mData.items.push({ id: Date.now(), n: cardName, a: totalDebt, paid: 0, pays: [] });
+      }
+    }
+    await setDoc(mRef, mData);
+
+    // 2. Ekstre detaylarını kaydet
+    await setDoc(doc(db, 'statements', ym), parsedData.statement);
+
+    // 3. Taksit listesini sıfırdan yaz
+    const instList = parsedData.installments.map((t, i) => ({
+      id: Date.now() + i + 1,
+      n: t.name,
+      a: t.amount,
+      k: t.remaining,
+      b: ym,
+      tn: t.total || null
+    }));
+    await setDoc(doc(db, 'meta', 'installments'), { list: instList });
+
+    // 4. Gelecek aylara otomatik taksit yükünü yaz
+    const loads = {};
+    for (const t of instList) {
+      for (let i = 1; i <= t.k; i++) {
+        const mm = addM(ym, i);
+        loads[mm] = Math.round(((loads[mm] || 0) + t.a) * 100) / 100;
+      }
+    }
+
+    const allMonthsSnap = await getDocs(collection(db, 'months'));
+    const existingMonths = {};
+    allMonthsSnap.forEach(d => { existingMonths[d.id] = d.data(); });
+
+    let futureSaved = 0;
+    for (const [mm, sum] of Object.entries(loads)) {
+      const md = existingMonths[mm] || { status: 'open', income: 0, items: [] };
+      if (md.status !== 'open') continue;
+      const exIdx = md.items.findIndex(i => i.n === cardName || i.n === autoName);
+      if (exIdx < 0) {
+        md.items.push({ id: Date.now() + Math.floor(Math.random() * 10000), n: autoName, a: sum, paid: 0, pays: [] });
+        await setDoc(doc(db, 'months', mm), md);
+        futureSaved++;
+      } else if (md.items[exIdx].n === autoName && (md.items[exIdx].paid || 0) <= sum + 0.005) {
+        md.items[exIdx].a = sum;
+        await setDoc(doc(db, 'months', mm), md);
+        futureSaved++;
+      }
+    }
+
+    // Artık taksidi kalmayan gelecek aylardaki otomatik kalemleri temizle
+    for (const [mm, md] of Object.entries(existingMonths)) {
+      if (mm <= ym || loads[mm]) continue;
+      const before = md.items.length;
+      md.items = md.items.filter(i => !(i.n === autoName && (i.paid || 0) <= 0));
+      if (md.items.length !== before) {
+        await setDoc(doc(db, 'months', mm), md);
+      }
+    }
+
+    statusBox.textContent = `Kaydedildi! Dönem: ${ym} | Borç: ${fmtTl(totalDebt)} | Taksit: ${instList.length} adet | Ekstre: ${parsedData.tx.length} işlem | Gelecek: ${futureSaved} ay.`;
+    setTimeout(() => location.reload(), 800);
+  } catch (err) {
+    statusBox.textContent = 'Kayıt hatası: ' + err.message;
+    saveBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
