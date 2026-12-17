@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+html_content = r'''<!DOCTYPE html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
 <title>Aile Finans Kokpiti</title>
-<script>try { var _t = localStorage.getItem('fk_theme'); if (_t && _t !== 'purple') document.documentElement.setAttribute('data-theme', _t); } catch (e) {}</script>
+<script>try { var _t = localStorage.getItem('fk_theme'), _m = localStorage.getItem('fk_mode'); if (_t && _t !== 'purple') document.documentElement.setAttribute('data-theme', _t); if (_m === 'dark' || _m === 'light') document.documentElement.setAttribute('data-mode', _m); } catch (e) {}</script>
 
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1e1b4b">
@@ -24,20 +24,34 @@
   --chart1: #6d28d9; --chart2: #a78bfa; --splash-a: #1e1b4b; --splash-b: #4c1d95;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-mode="light"]) {
     --bg: #0b0f19; --card: #151e32; --text: #f1f5f9; --muted: #94a3b8;
     --border: #2a3655; --primary: #6366f1; --primary-light: #1e1b4b;
     color-scheme: dark;
   }
 }
+:root[data-mode="dark"] {
+  --bg: #0b0f19; --card: #151e32; --text: #f1f5f9; --muted: #94a3b8;
+  --border: #2a3655; --primary: #6366f1; --primary-light: #1e1b4b;
+  color-scheme: dark;
+}
+:root[data-mode="light"] {
+  --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+  --border: #e2e8f0; --primary: #4f46e5; --primary-light: #e0e7ff;
+  color-scheme: light;
+}
 :root[data-theme="gold"]   { --primary: #d97706; --primary-light: #fef3c7; --hero-a: #b45309; --hero-b: #d97706; --hero-c: #f59e0b; --accent: #f97316; --prim-rgb: 217,119,6; --chart1: #d97706; --chart2: #fbbf24; --splash-a: #451a03; --splash-b: #92400e; }
 :root[data-theme="ocean"]  { --primary: #0284c7; --primary-light: #e0f2fe; --hero-a: #0369a1; --hero-b: #0ea5e9; --hero-c: #14b8a6; --accent: #06b6d4; --prim-rgb: 2,132,199; --chart1: #0284c7; --chart2: #7dd3fc; --splash-a: #082f49; --splash-b: #0369a1; }
 :root[data-theme="forest"] { --primary: #059669; --primary-light: #d1fae5; --hero-a: #047857; --hero-b: #10b981; --hero-c: #65a30d; --accent: #84cc16; --prim-rgb: 5,150,105; --chart1: #059669; --chart2: #6ee7b7; --splash-a: #022c22; --splash-b: #047857; }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme="gold"]   { --primary: #f59e0b; --primary-light: #3b2a0a; }
-  :root[data-theme="ocean"]  { --primary: #38bdf8; --primary-light: #0c2a3d; }
-  :root[data-theme="forest"] { --primary: #34d399; --primary-light: #0b2e22; }
+  :root:not([data-mode="light"])[data-theme="gold"]   { --primary: #f59e0b; --primary-light: #3b2a0a; }
+  :root:not([data-mode="light"])[data-theme="ocean"]  { --primary: #38bdf8; --primary-light: #0c2a3d; }
+  :root:not([data-mode="light"])[data-theme="forest"] { --primary: #34d399; --primary-light: #0b2e22; }
 }
+:root[data-mode="dark"][data-theme="gold"]   { --primary: #f59e0b; --primary-light: #3b2a0a; }
+:root[data-mode="dark"][data-theme="ocean"]  { --primary: #38bdf8; --primary-light: #0c2a3d; }
+:root[data-mode="dark"][data-theme="forest"] { --primary: #34d399; --primary-light: #0b2e22; }
+
 * { box-sizing: border-box; }
 body, html { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
 .app-container { display: flex; height: 100vh; width: 100%; }
@@ -50,7 +64,11 @@ body, html { margin: 0; padding: 0; height: 100%; background: var(--bg); color: 
 .menu-icon { font-size: 18px; }
 .close-sidebar { display: none; background: transparent; border: none; font-size: 24px; color: var(--text); cursor: pointer; }
 .main-wrapper { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.topbar { height: var(--header-h); background: var(--card); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 50; flex-shrink: 0; }
+.topbar { height: var(--header-h); background: rgba(255,255,255,.78); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 50; flex-shrink: 0; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) .topbar { background: rgba(21,30,50,.78); }
+}
+:root[data-mode="dark"] .topbar { background: rgba(21,30,50,.78); }
 .top-left { display: flex; align-items: center; gap: 12px; }
 .menu-toggle { display: none; background: transparent; border: none; font-size: 24px; color: var(--text); cursor: pointer; padding: 4px; }
 .top-right { display: flex; align-items: center; gap: 10px; }
@@ -58,7 +76,8 @@ body, html { margin: 0; padding: 0; height: 100%; background: var(--bg); color: 
 .view-section { display: none; animation: fadeIn 0.3s ease; }
 .view-section.active { display: block; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.02); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 16px; box-shadow: 0 8px 28px rgba(15,23,42,.05), inset 0 1px 0 rgba(255,255,255,.4); }
+:root[data-mode="dark"] .card { box-shadow: 0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.05); }
 .grid-4 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 16px; }
 .grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-bottom: 16px; }
 h2.sec-title { font-size: 18px; margin: 0 0 4px 0; font-weight: 800; letter-spacing: -0.3px; }
@@ -90,6 +109,13 @@ tr.paid-row td:first-child .inline-input { text-decoration: line-through; opacit
 .inline-input { border: 1px solid transparent; background: transparent !important; padding: 6px; border-radius: 8px; width: 100%; min-width: 80px; transition: 0.2s; margin:0;}
 .inline-input:focus { border-color: var(--primary); background: var(--bg) !important; box-shadow: 0 0 0 3px var(--primary-light); }
 .inline-input[readonly] { cursor: default; }
+.plan-cell { display: flex; align-items: center; gap: 10px; }
+.plan-ic { width: 38px; height: 38px; border-radius: 12px; background: var(--primary-light); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.plan-body { flex: 1; min-width: 0; }
+.net-card { background: linear-gradient(135deg, rgba(16,185,129,.14), rgba(14,165,233,.08)); border-color: rgba(16,185,129,.35); }
+.mode-seg { display: flex; gap: 6px; margin-top: 12px; }
+.mode-seg button { flex: 1; padding: 10px; font-size: 13px; border-radius: 12px; background: var(--bg); border: 2px solid transparent; color: var(--text); }
+.mode-seg button.on { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
 .del-btn { color: var(--danger); border: 0; background: rgba(239, 68, 68, 0.1); border-radius: 8px; padding: 6px 10px; font-size: 14px; margin:0; cursor:pointer;}
 .mini { font-size: 12px; color: var(--muted); padding: 0 6px; font-weight: 600; }
 .chips { padding: 4px 6px 0; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -341,7 +367,7 @@ table.tx td { padding: 9px 10px; font-size: 13px; }
       <button class="menu-item" data-target="view-invest"><span class="menu-icon">🪙</span> Yatırım & Varlık</button>
       <button class="menu-item" data-target="view-insights"><span class="menu-icon">🧠</span> Akıllı Özet</button>
       <div style="flex:1"></div>
-      <button class="menu-item" id="themeBtn"><span class="menu-icon">🎨</span> Renk Teması</button>
+      <button class="menu-item" id="themeBtn"><span class="menu-icon">🎨</span> Renk & Görünüm</button>
       <button class="menu-item" id="restoreSqlBtn" style="color:var(--success)"><span class="menu-icon">📥</span> Hostinger Yedeği Yükle</button>
       <button class="menu-item" id="backupBtn"><span class="menu-icon">💾</span> Yedek İndir (JSON)</button>
       <button class="menu-item" id="purgeBtn" style="display:none"><span class="menu-icon">🧹</span> Eski Ayları Temizle</button>
@@ -531,7 +557,7 @@ table.tx td { padding: 9px 10px; font-size: 13px; }
           <div id="jList"></div>
         </div>
         <div class="grid-2">
-          <div class="card" style="margin-bottom:0;"><h2 class="sec-title">📈 12 Aylık Yük</h2><div class="sec-desc">Ödenen / Bekleyen Dağılımı</div><div class="chart-container" style="height:220px;"><canvas id="flowChart"></canvas></div></div>
+          <div class="card" style="margin-bottom:0;"><h2 class="sec-title">📈 12 Aylık Yük & Gelir</h2><div class="sec-desc">Ödenen / Kalan sütunları ve kesikli Gelir çizgisi</div><div class="chart-container" style="height:220px;"><canvas id="flowChart"></canvas></div></div>
           <div class="card" style="margin-bottom:0;"><h2 class="sec-title">📉 Taksit Merdiveni</h2><div class="sec-desc">Her ay ekstreye yansıyacak taksit toplamı</div><div class="chart-container" style="height:220px;"><canvas id="instChart"></canvas></div></div>
         </div>
 
@@ -571,6 +597,17 @@ table.tx td { padding: 9px 10px; font-size: 13px; }
             <div class="hero-chips"><span id="wDay"></span><span id="wPnl"></span></div>
           </div>
           <button class="refresh-btn" id="pxRefresh" title="Fiyatları yenile">⟳</button>
+        </div>
+
+        <div class="card net-card rise" style="--i:1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <div class="kpi-title" style="color:var(--success)">💎 Net Servet (Varlık − Açık Borçlar)</div>
+            <div class="kpi-val" id="netWorthVal" style="font-size:26px; margin:4px 0 0;">0 ₺</div>
+            <div class="kpi-sub" id="netWorthSub">Toplam varlık ve açık aylardaki kalan borç farkı</div>
+          </div>
+          <div style="text-align:right; font-size:12.5px; color:var(--muted); font-weight:600;">
+            <div>Toplam Borç: <b id="netWorthDebt" style="color:var(--danger)">0 ₺</b></div>
+          </div>
         </div>
 
         <div class="grid-4 rise" style="--i:1" id="pxStrip"></div>
@@ -773,6 +810,19 @@ function guessCardHolder(desc) {
   const u = desc.toUpperCase();
   if (/APPLE|ALLIANZ|ARMAGAN|ARMAĞAN|OBILET|OBİLET|TOYZZ|MUDO|PENTI|EBEBEK|KARAADANA|GÖLLADANA|ZUBEADANA|TRENDYOL/.test(u)) return 'Ek (Elif)';
   return 'Asıl (Furkan)';
+}
+
+function planIcon(name) {
+  const u = String(name || '').toUpperCase();
+  if (/KIRA|KİRA|AIDAT|AİDAT/.test(u)) return '🏠';
+  if (/YAPI KREDI|YAPI KREDİ|KART/.test(u)) return '💳';
+  if (/ARABA|OTOMOBIL|YAKIT/.test(u)) return '🚗';
+  if (/KRES|KREŞ|OKUL|EGITIM|EĞİTİM/.test(u)) return '🧒';
+  if (/ELEKTRIK|ELEKTRİK/.test(u)) return '⚡';
+  if (/DOGALGAZ|DOĞALGAZ/.test(u)) return '🔥';
+  if (/INTERNET|İNTERNET|TELEFON|FATURA/.test(u)) return '📱';
+  if (/KREDI|KREDİ|AKBANK/.test(u)) return '🏦';
+  return '🧾';
 }
 
 let S = { m: {}, st: {}, inc: {}, t: [], c: {}, a: [], px: { px: {}, at: 0, dbg: [] }, w: [] };
@@ -1013,7 +1063,7 @@ const HOSTINGER_SEED = {
     "2028-06": { status: "open", income: 0, items: [{ id: 352, n: "Araba kredisi", a: 6045, paid: 0, pays: [] }] }
   },
   installments: [
-    { id: 517, n: "SKECHERS SKECHERS FORUM BİZMİR", a: 572.07, k: 4, b: "2026-12", tn: 5 },
+    { id: 517, n: "Skechers", a: 572.07, k: 4, b: "2026-12", tn: 5 },
     { id: 518, n: "Trendyol", a: 270.68, k: 2, b: "2026-12", tn: 3 },
     { id: 519, n: "SANAL POS DYSON", a: 2777.64, k: 8, b: "2026-12", tn: 9 },
     { id: 520, n: "CICEK SEPETI INTERNET HIZISTANBUL", a: 297.73, k: 1, b: "2026-12", tn: 3 },
@@ -1030,9 +1080,9 @@ const HOSTINGER_SEED = {
     { id: 531, n: "Sompo Sigorta", a: 1445.83, k: 2, b: "2026-12", tn: 8 },
     { id: 532, n: "Çilek Mobilya", a: 4000, k: 0, b: "2026-12", tn: 9 },
     { id: 533, n: "LC Waikiki (Ek Kart)", a: 853.55, k: 5, b: "2026-12", tn: 6 },
-    { id: 534, n: "BARRELS AND OIL ADAN (Ek Kart)", a: 647.48, k: 4, b: "2026-12", tn: 5 },
+    { id: 534, n: "Barrels and Oil (Ek Kart)", a: 647.48, k: 4, b: "2026-12", tn: 5 },
     { id: 535, n: "Penti (Ek Kart)", a: 163.32, k: 2, b: "2026-12", tn: 3 },
-    { id: 536, n: "MOKA UNITED ZARA GIYIM IISTANBUL (Ek Kart)", a: 2369.66, k: 2, b: "2026-12", tn: 3 },
+    { id: 536, n: "Zara (Ek Kart)", a: 2369.66, k: 2, b: "2026-12", tn: 3 },
     { id: 537, n: "LC Waikiki (Ek Kart)", a: 200.83, k: 4, b: "2026-12", tn: 6 },
     { id: 538, n: "A-101 (Ek Kart)", a: 266.33, k: 4, b: "2026-12", tn: 6 },
     { id: 539, n: "Trendyol (Ek Kart)", a: 407.66, k: 0, b: "2026-12", tn: 3 },
@@ -1146,10 +1196,15 @@ function renderTablePlan() {
     const btns = closed ? '' : `${done ? '' : `<button class="action" data-payfull="${x.id}">Öde</button><button class="action" data-paypart="${x.id}">Parça</button>`}<button class="del-btn" data-del="${x.id}">✕</button>`;
     return `<tr class="${done ? 'paid-row' : ''}">
       <td>
-        <input type="text" class="inline-input" data-id="${x.id}" data-k="n" value="${esc(x.n)}" ${closed ? 'readonly' : ''}>
-        <div class="mini">${x.paid > 0 ? `Ödenen ${fmt(x.paid)} · ` : ''}${done ? 'Tamam ✅' : `Kalan <b>${fmt(r)}</b>`}</div>
-        <div class="prog-wrap" style="height:5px;margin:4px 6px 0"><div class="prog-bar" style="width:${pct}%"></div></div>
-        ${pays ? `<div class="chips">${pays}</div>` : ''}
+        <div class="plan-cell">
+          <div class="plan-ic">${planIcon(x.n)}</div>
+          <div class="plan-body">
+            <input type="text" class="inline-input" data-id="${x.id}" data-k="n" value="${esc(x.n)}" ${closed ? 'readonly' : ''}>
+            <div class="mini">${x.paid > 0 ? `Ödenen ${fmt(x.paid)} · ` : ''}${done ? 'Tamam ✅' : `Kalan <b>${fmt(r)}</b>`}</div>
+            <div class="prog-wrap" style="height:5px;margin:4px 6px 0"><div class="prog-bar" style="width:${pct}%"></div></div>
+            ${pays ? `<div class="chips">${pays}</div>` : ''}
+          </div>
+        </div>
       </td>
       <td class="nowrap" style="text-align:right"><input type="number" step="0.01" class="inline-input" style="text-align:right;font-weight:700;" data-id="${x.id}" data-k="a" value="${x.a}" ${closed ? 'readonly' : ''}></td>
       <td class="nowrap">${btns}</td>
@@ -1368,11 +1423,19 @@ function renderTrends() {
     const windowMonths = []; for (let i = -5; i <= 6; i++) windowMonths.push(addMonths(cur, i));
     const paidData = windowMonths.map(ym => sumP(S.m[ym] || []));
     const unpaidData = windowMonths.map(ym => (S.m[ym] || []).reduce((s, x) => s + rem(x), 0));
+    const incData = windowMonths.map(ym => +S.inc[ym] || null);
 
     if (ch.flow) ch.flow.destroy();
     ch.flow = new Chart($('flowChart'), {
       type: 'bar',
-      data: { labels: windowMonths.map(ym => (ym === cur ? '📍 ' : '') + ym.slice(5) + '/' + ym.slice(2, 4)), datasets: [{ label: 'Ödenen', data: paidData, backgroundColor: '#10b981', borderRadius: 4 }, { label: 'Kalan', data: unpaidData, backgroundColor: '#ef4444', borderRadius: 4 }] },
+      data: {
+        labels: windowMonths.map(ym => (ym === cur ? '📍 ' : '') + ym.slice(5) + '/' + ym.slice(2, 4)),
+        datasets: [
+          { label: 'Ödenen', data: paidData, backgroundColor: '#10b981', borderRadius: 4, order: 2 },
+          { label: 'Kalan', data: unpaidData, backgroundColor: '#ef4444', borderRadius: 4, order: 2 },
+          { label: 'Gelir', type: 'line', data: incData, borderColor: cssVar('--chart1') || '#6366f1', backgroundColor: 'transparent', borderWidth: 2.5, borderDash: [5, 4], tension: 0.35, pointRadius: 3, spanGaps: true, order: 1 }
+        ]
+      },
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { boxWidth: 12, usePointStyle: true, font: { size: 11 } } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ticks: { callback: v => (v / 1000).toLocaleString('tr-TR') + 'K' } } } }
     });
 
@@ -1590,6 +1653,15 @@ let wRange = '30';
 function renderInvest() {
   const A = S.a || [], ws = wealthStats();
   animNum($('wTotal'), ws.total);
+
+  const totalOpenDebt = allMonths().filter(y => !isClosed(y)).reduce((s, y) => s + (S.m[y] || []).reduce((a, x) => a + rem(x), 0), 0);
+  const netWorth = ws.total - totalOpenDebt;
+  if ($('netWorthVal')) {
+    animNum($('netWorthVal'), netWorth);
+    $('netWorthVal').style.color = netWorth >= 0 ? 'var(--success)' : 'var(--danger)';
+    $('netWorthDebt').textContent = fmt(totalOpenDebt);
+  }
+
   const prev = (S.w || []).filter(x => x.d < todayStr()).slice(-1)[0];
   if (prev && ws.total > 0) {
     const d = ws.total - prev.v;
@@ -2122,7 +2194,7 @@ function prevSlide() { if (stIdx > 0) { stIdx--; showSlide(); } }
 $('stL').onclick = prevSlide; $('stR').onclick = nextSlide; $('stClose').onclick = closeWrapped;
 $('insWrapBtn').onclick = () => openWrapped(cur);
 
-/* ====== RENK TEMASI ====== */
+/* ====== RENK TEMASI & AÇIK/KOYU MOD ====== */
 const THEMES = {
   purple: { n: 'Mor',     g: 'linear-gradient(135deg,#4f46e5,#7c3aed 55%,#db2777)' },
   gold:   { n: 'Altın',   g: 'linear-gradient(135deg,#b45309,#d97706 55%,#f59e0b)' },
@@ -2139,14 +2211,32 @@ function applyTheme(k, save) {
   CAT_COLORS[0] = cssVar('--chart1') || '#6d28d9'; CAT_COLORS[5] = cssVar('--chart2') || '#8b5cf6';
   const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.content = cssVar('--splash-a') || '#1e1b4b';
 }
+function savedMode() { try { return localStorage.getItem('fk_mode') || 'auto'; } catch (e) { return 'auto'; } }
+function applyMode(m, save) {
+  if (m === 'auto') document.documentElement.removeAttribute('data-mode');
+  else document.documentElement.setAttribute('data-mode', m);
+  if (save) { try { localStorage.setItem('fk_mode', m); } catch (e) {} }
+}
 function openThemePicker() {
-  const curT = currentTheme();
-  openModal(`<div class="m-emoji">🎨</div><h2>Renk teması</h2><div class="m-sub">Seçimin bu cihazda saklanır</div>
+  const curT = currentTheme(), curM = savedMode();
+  openModal(`<div class="m-emoji">🎨</div><h2>Renk & Görünüm</h2><div class="m-sub">Seçimin bu cihazda saklanır</div>
+    <div class="mode-seg">
+      <button class="${curM === 'light' ? 'on' : ''}" data-mode-pick="light">☀️ Açık</button>
+      <button class="${curM === 'dark' ? 'on' : ''}" data-mode-pick="dark">🌙 Koyu</button>
+      <button class="${curM === 'auto' ? 'on' : ''}" data-mode-pick="auto">⚙️ Sistem</button>
+    </div>
     <div class="theme-grid">${Object.keys(THEMES).map(k => `<button class="theme-opt ${k === curT ? 'on' : ''}" data-theme-pick="${k}"><span class="sw" style="background:${THEMES[k].g}"></span><b>${THEMES[k].n}${k === curT ? ' ✓' : ''}</b></button>`).join('')}</div>
     <button class="action" style="width:100%; margin-top:14px" onclick="closeModal()">Tamam</button>`);
 }
 $('themeBtn').onclick = () => { $('sidebar').classList.remove('open'); $('sidebarOverlay').classList.remove('open'); openThemePicker(); };
 $('modalBox').addEventListener('click', e => {
+  const mb = e.target.closest('[data-mode-pick]');
+  if (mb) {
+    applyMode(mb.dataset.modePick, true);
+    refreshUI(); openThemePicker();
+    toast(`Görünüm güncellendi ✨`);
+    return;
+  }
   const b = e.target.closest('[data-theme-pick]'); if (!b) return;
   applyTheme(b.dataset.themePick, true);
   refreshUI(); openThemePicker();
@@ -2238,4 +2328,9 @@ applyTheme(savedTheme(), false);
 })();
 </script>
 </body>
-</html>
+</html>'''
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+print("index.html başarıyla oluşturuldu. Boyut:", len(html_content), "karakter.")
