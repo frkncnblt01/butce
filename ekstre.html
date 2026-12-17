@@ -407,6 +407,7 @@ const MERCHANT_ALIAS = [
   [/TOYZZ/i, 'Toyzz Shop'],
   [/TRENDYOL/i, 'Trendyol'],
   [/MUDO/i, 'Mudo'],
+  [/SKECHERS/i, 'Skechers'],
   [/PENT[İI]/i, 'Penti'],
   [/EBEBEK|E-BEBEK/i, 'e-bebek'],
   [/M[İI]GROS/i, 'Migros'],
@@ -435,6 +436,8 @@ function cleanName(raw) {
     .replace(/\(BEKLEYEN PROV[İI]ZYON\)/gi, ' ')
     .replace(/[\d.,]+\s*TL['’]?\s*lik.*$/i, ' ')
     .replace(/Islem\s+Tutari.*$/i, ' ')
+    .replace(/TL['’]?\s*lik\s+işlemin\s+\d+\s*\/\s*\d+\s*taksidi/gi, ' ')
+    .replace(/TL['’]?\s*lik\s+işlemin/gi, ' ')
     .replace(/\s+/g, ' ').trim();
   for (const [re, nice] of MERCHANT_ALIAS) if (re.test(s)) return nice;
   const t = s
