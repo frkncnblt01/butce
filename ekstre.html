@@ -695,14 +695,11 @@ function parseStatement(pages) {
     .filter(i => i.x < C.name[0] && DATE_RE.test(i.s))
     .sort((a, b) => a.vy - b.vy);
 
-  // Sayfa başında tarih/tutar olmadan sarkan "TL'lik işlemin X/Y taksidi" satırlarını bir önceki işleme çek
+  // "TL'lik işlemin..." ile başlayan (başında mağaza adı olmayan) devam satırlarını her zaman bir önceki tutara bağla
   virtualItems.forEach(it => {
-    if (it.x >= C.name[0] && it.x < C.sector[0] && /TL['’]?\s*lik\s+işlemin|\d+\s*\/\s*\d+\s*taksidi/i.test(it.s)) {
-      const hasAmtOnSameLine = amtTokens.some(a => Math.abs(a.vy - it.vy) < 18);
-      if (!hasAmtOnSameLine) {
-        const prevAmt = amtTokens.filter(a => a.vy < it.vy).slice(-1)[0];
-        if (prevAmt) it.vy = prevAmt.vy + 1;
-      }
+    if (it.x >= C.name[0] && it.x < C.sector[0] && /^\s*TL['’]?\s*lik\s+işlemin/i.test(it.s)) {
+      const prevAmt = amtTokens.filter(a => a.vy < it.vy - 4).slice(-1)[0];
+      if (prevAmt) it.vy = prevAmt.vy + 1;
     }
   });
 
