@@ -1,209 +1,3 @@
-<?php
-date_default_timezone_set('Europe/Istanbul');
-session_start();
-
-if (empty($_SESSION['user'])) {
-    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'err' => 'Oturum açık değil.']);
-        exit;
-    }
-    header('Location: index.php');
-    exit;
-}
-
-$cf = __DIR__ . '/config.php';
-if (!is_file($cf)) {
-    exit('config.php bulunamadı.');
-}
-$C = require $cf;
-
-$dsn = "mysql:host={$C['host']};port=" . ($C['port'] ?? '3306') . ";dbname={$C['name']};charset=utf8mb4";
-$db = new PDO($dsn, $C['user'], $C['pass'], [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-]);
-
-// card_statements: index.php ile AYNI şema (ym, data). "Ekstre & Analiz" sayfası bunu okur.
-$db->exec("CREATE TABLE IF NOT EXISTS card_statements (ym CHAR(7) PRIMARY KEY, data MEDIUMTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-$csCols = array_column($db->query("SHOW COLUMNS FROM card_statements")->fetchAll(), 'Field');
-if (!in_array('data', $csCols, true)) {
-    $db->exec("ALTER TABLE card_statements ADD COLUMN data MEDIUMTEXT NULL");
-}
-function money2($v) { return round((float)$v, 2); }
-$db->exec("CREATE TABLE IF NOT EXISTS months (
-    ym CHAR(7) PRIMARY KEY,
-    status ENUM('open','closed') NOT NULL DEFAULT 'open',
-    income DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    closed_at DATETIME NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-$db->exec("CREATE TABLE IF NOT EXISTS items (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    ym CHAR(7) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    INDEX idx_items_ym (ym)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-$db->exec("CREATE TABLE IF NOT EXISTS installments (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(160) NOT NULL,
-    amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    remaining INT NOT NULL DEFAULT 0,
-    base_ym CHAR(7) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-$instCols = array_column($db->query("SHOW COLUMNS FROM installments")->fetchAll(), 'Field');
-if (!in_array('total_n', $instCols, true)) {
-    $db->exec("ALTER TABLE installments ADD COLUMN total_n INT NULL");
-}
-
-function addM($ym, $n) { $d = DateTime::createFromFormat('!Y-m', $ym); $d->modify(($n >= 0 ? '+' : '') . $n . ' month'); return $d->format('Y-m'); }
-
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'save_statement') {
-    header('Content-Type: application/json; charset=utf-8');
-
-    $ym         = trim($_POST['ym'] ?? '');
-    $cardName   = trim($_POST['card_name'] ?? 'Yapı Kredi kart');
-    $totalDebt  = round((float)($_POST['total_debt'] ?? 0), 2);
-    $instJson   = $_POST['installments_json'] ?? '[]';
-    $syncInst   = (int)($_POST['sync_installments'] ?? 1);
-    $stmtJson   = $_POST['statement_json'] ?? '';
-    $autoName   = $cardName . ' (taksitler)';
-
-    if (!preg_match('/^\d{4}-\d{2}$/', $ym)) {
-        echo json_encode(['ok' => false, 'err' => 'Geçersiz dönem (YYYY-AA)']);
-        exit;
-    }
-
-    try {
-        $db->beginTransaction();
-
-        $stM = $db->prepare("SELECT ym FROM months WHERE ym = ?");
-        $stM->execute([$ym]);
-        if (!$stM->fetch()) {
-            $db->prepare("INSERT INTO months (ym, status, income) VALUES (?, 'open', 0)")->execute([$ym]);
-        }
-
-        if ($totalDebt > 0) {
-            $stI = $db->prepare("SELECT id FROM items WHERE ym = ? AND name IN (?, ?) ORDER BY (name = ?) DESC, id LIMIT 1");
-            $stI->execute([$ym, $cardName, $autoName, $cardName]);
-            $exItem = $stI->fetch();
-            if ($exItem) {
-                $db->prepare("UPDATE items SET amount = ?, name = ? WHERE id = ?")->execute([$totalDebt, $cardName, $exItem['id']]);
-            } else {
-                $db->prepare("INSERT INTO items (ym, name, amount) VALUES (?, ?, ?)")->execute([$ym, $cardName, $totalDebt]);
-            }
-        }
-
-        $txSaved = 0;
-        if ($stmtJson !== '') {
-            $d = json_decode($stmtJson, true);
-            if (!is_array($d) || empty($d['items']) || !is_array($d['items']) || count($d['items']) > 5000) {
-                throw new RuntimeException('Ekstre işlem verisi okunamadı.');
-            }
-            $c = ['items' => [], 'prev' => money2($d['prev'] ?? 0), 'tot' => money2($d['tot'] ?? 0), 'over' => money2($d['over'] ?? 0), 'at' => mb_substr((string)($d['at'] ?? ''), 0, 40)];
-            foreach ($d['items'] as $x) {
-                if (!is_array($x)) continue;
-                $t = strtoupper(mb_substr(trim((string)($x['t'] ?? 'N')), 0, 1));
-                if (!in_array($t, ['N', 'T', 'B'], true)) $t = 'N';
-                $c['items'][] = [
-                    'd'    => mb_substr((string)($x['d'] ?? ''), 0, 20),
-                    'n'    => mb_substr((string)($x['n'] ?? ''), 0, 200),
-                    'a'    => money2($x['a'] ?? 0),
-                    't'    => $t,
-                    'k'    => mb_substr((string)($x['k'] ?? ''), 0, 20),
-                    'card' => mb_substr((string)($x['card'] ?? ''), 0, 40),
-                    'cat'  => mb_substr((string)($x['cat'] ?? ''), 0, 40),
-                ];
-            }
-            $txSaved = count($c['items']);
-            $db->prepare("DELETE FROM card_statements WHERE ym = ?")->execute([$ym]);
-            $db->prepare("INSERT INTO card_statements (ym, data) VALUES (?, ?)")
-               ->execute([$ym, json_encode($c, JSON_UNESCAPED_UNICODE)]);
-        }
-
-        $insertedCount = 0;
-        $futureWritten = 0;
-        if ($syncInst === 1) {
-            $instList = json_decode($instJson, true);
-            if (!is_array($instList)) {
-                throw new RuntimeException('Taksit verisi okunamadı.');
-            }
-
-            $loads = [];
-            $db->exec("DELETE FROM installments");
-            $insStmt = $db->prepare("INSERT INTO installments (name, amount, remaining, base_ym, total_n) VALUES (?, ?, ?, ?, ?)");
-
-            foreach ($instList as $item) {
-                $tName = mb_substr(trim((string)($item['name'] ?? '')), 0, 160);
-                $tAmt  = round((float)($item['amount'] ?? 0), 2);
-                $tRem  = max(0, (int)($item['remaining'] ?? 0));
-                $tTot  = (int)($item['total'] ?? 0); $tTot = $tTot > 0 ? $tTot : null;
-
-                if ($tName !== '' && abs($tAmt) > 0) {
-                    $insStmt->execute([$tName, $tAmt, $tRem, $ym, $tTot]);
-                    $insertedCount++;
-                    for ($i = 1; $i <= $tRem; $i++) {
-                        $mm = addM($ym, $i);
-                        $loads[$mm] = ($loads[$mm] ?? 0) + $tAmt;
-                    }
-                }
-            }
-
-            ksort($loads);
-            $chkM = $db->prepare("SELECT status FROM months WHERE ym = ?");
-            $findI = $db->prepare("SELECT id, name FROM items WHERE ym = ? AND name IN (?, ?) ORDER BY id LIMIT 1");
-            $paidQ = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM payments WHERE item_id = ?");
-            foreach ($loads as $mm => $sum) {
-                $sum = round($sum, 2);
-                $db->prepare("INSERT IGNORE INTO months (ym) VALUES (?)")->execute([$mm]);
-                $chkM->execute([$mm]);
-                if ($chkM->fetchColumn() !== 'open') continue;
-                $findI->execute([$mm, $cardName, $autoName]);
-                $ex = $findI->fetch();
-                if (!$ex) {
-                    $db->prepare("INSERT INTO items (ym, name, amount) VALUES (?, ?, ?)")->execute([$mm, $autoName, $sum]);
-                    $futureWritten++;
-                } elseif ($ex['name'] === $autoName) {
-                    $paidQ->execute([$ex['id']]);
-                    if ((float)$paidQ->fetchColumn() <= $sum + 0.005) {
-                        $db->prepare("UPDATE items SET amount = ? WHERE id = ?")->execute([$sum, $ex['id']]);
-                        $futureWritten++;
-                    }
-                }
-            }
-            $old = $db->prepare("SELECT id, ym FROM items WHERE ym > ? AND name = ?");
-            $old->execute([$ym, $autoName]);
-            foreach ($old->fetchAll() as $r) {
-                if (isset($loads[$r['ym']])) continue;
-                $paidQ->execute([$r['id']]);
-                if ((float)$paidQ->fetchColumn() <= 0) $db->prepare("DELETE FROM items WHERE id = ?")->execute([$r['id']]);
-            }
-        }
-
-        $db->commit();
-        echo json_encode([
-            'ok' => true,
-            'ym' => $ym,
-            'total_debt' => $totalDebt,
-            'installments_saved' => $insertedCount,
-            'future_saved' => $futureWritten,
-            'tx_saved' => $txSaved
-        ]);
-    } catch (Throwable $e) {
-        if ($db->inTransaction()) {
-            $db->rollBack();
-        }
-        echo json_encode(['ok' => false, 'err' => $e->getMessage()]);
-    }
-    exit;
-}
-
-$months = $db->query("SELECT ym, status FROM months ORDER BY ym DESC")->fetchAll();
-$currentInst = $db->query("SELECT id, name, amount, remaining, base_ym FROM installments ORDER BY remaining DESC, amount DESC")->fetchAll();
-$defaultYm = date('Y-m');
-?>
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -387,25 +181,18 @@ $defaultYm = date('Y-m');
 <body>
 <div class="wrap">
   <div class="top-links">
-    <a href="index.php">← Ana Kokpite Dön</a>
-    <span class="muted" style="margin:0;">Kayıtlı Taksit: <strong id="activeInstCount"><?= count($currentInst) ?></strong></span>
+    <a href="index.html">← Ana Kokpite Dön</a>
+    <span class="muted" style="margin:0;">Kayıtlı Taksit: <strong id="activeInstCount">0</strong></span>
   </div>
 
   <div class="card">
     <h1>Yapı Kredi PDF Ekstre ile Borç & Taksit Güncelle</h1>
-    <p class="muted">Seçili döneme yansıyan tüm taksitleri (son taksidi ve taksitli iadeler dahil) listeler; sonraki aylara kalan taksit sayısını <code>toplam - mevcut</code> olarak gösterir. <b>İki tür PDF okunur:</b> internet şubesindeki "Güncel Dönem İşlemleri" sayfası ve resmi "Hesap Özeti" (ay sonu ekstresi). Dönem otomatik seçilir. <b>PDF'i indirirken:</b> Yazdır → Hedef: <b>"PDF olarak kaydet"</b> seçin ("Microsoft Print to PDF" metin katmanı bırakmaz, okunamaz). Tüm işlemler de "Ekstre & Analiz" sayfasına gönderilir.</p>
+    <p class="muted">Seçili döneme yansıyan tüm taksitleri (son taksidi ve taksitli iadeler dahil) listeler; sonraki aylara kalan taksit sayısını <code>toplam - mevcut</code> olarak gösterir. <b>İki tür PDF okunur:</b> internet şubesindeki "Güncel Dönem İşlemleri" sayfası ve resmi "Hesap Özeti" (ay sonu ekstresi). Dönem otomatik seçilir. <b>PDF'i indirirken:</b> Yazdır → Hedef: <b>"PDF olarak kaydet"</b> seçin. Tüm işlemler doğrudan Firebase veritabanına kaydedilir.</p>
 
     <div class="controls">
       <label>
         Hedef Dönem (Ay)
-        <select id="targetYm">
-          <option value="<?= htmlspecialchars($defaultYm) ?>" selected><?= htmlspecialchars($defaultYm) ?></option>
-          <?php foreach ($months as $m): ?>
-            <?php if ($m['ym'] !== $defaultYm): ?>
-              <option value="<?= htmlspecialchars($m['ym']) ?>"><?= htmlspecialchars($m['ym']) ?></option>
-            <?php endif; ?>
-          <?php endforeach; ?>
-        </select>
+        <select id="targetYm"></select>
       </label>
 
       <label>
@@ -424,7 +211,7 @@ $defaultYm = date('Y-m');
       </label>
     </div>
 
-    <div id="statusBox" class="status-box">Bir Yapı Kredi PDF dosyası (.pdf) seçin.</div>
+    <div id="statusBox" class="status-box">Veritabanı bağlanıyor...</div>
 
     <div id="previewArea" style="display:none;">
       <div class="summary-bar">
@@ -477,28 +264,28 @@ $defaultYm = date('Y-m');
             <th class="center">Dönem</th>
           </tr>
         </thead>
-        <tbody>
-          <?php foreach ($currentInst as $row): ?>
-            <tr>
-              <td class="name-col"><?= htmlspecialchars($row['name']) ?></td>
-              <td class="num"><?= number_format((float)$row['amount'], 2, ',', '.') ?> ₺</td>
-              <td class="center">
-                <?php if ((int)$row['remaining'] > 0): ?>
-                  <span class="badge"><?= (int)$row['remaining'] ?> ay</span>
-                <?php else: ?>
-                  <span class="badge done">0 ay</span>
-                <?php endif; ?>
-              </td>
-              <td class="center"><?= htmlspecialchars($row['base_ym']) ?></td>
-            </tr>
-          <?php endforeach; ?>
-        </tbody>
+        <tbody id="dbInstBody"></tbody>
       </table>
     </div>
   </div>
 </div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDhJEBYQHPLO3cg5we4k5bJr6iS8R0Lem8",
+  authDomain: "ev-butce-71649.firebaseapp.com",
+  projectId: "ev-butce-71649",
+  storageBucket: "ev-butce-71649.firebasestorage.app",
+  messagingSenderId: "653178794124",
+  appId: "1:653178794124:web:f8aef94f4b9b4dbb998ba9"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
 let parsedData = null;
 
 function fmtTl(n) {
@@ -507,6 +294,47 @@ function fmtTl(n) {
 function escHtml(s) {
   return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
+function addM(ym, n) {
+  let y = +ym.slice(0, 4), m = +ym.slice(5) - 1 + n;
+  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+  return y + '-' + String(m + 1).padStart(2, '0');
+}
+
+async function loadInitialState() {
+  const sel = document.getElementById('targetYm');
+  const now = new Date();
+  const curYm = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  const ymSet = new Set([curYm, addM(curYm, -1), addM(curYm, 1)]);
+
+  try {
+    const mSnap = await getDocs(collection(db, 'months'));
+    mSnap.forEach(d => ymSet.add(d.id));
+    const sortedYms = [...ymSet].sort().reverse();
+    sel.innerHTML = sortedYms.map(y => `<option value="${y}" ${y === curYm ? 'selected' : ''}>${y}</option>`).join('');
+
+    const instDoc = await getDoc(doc(db, 'meta', 'installments'));
+    const list = instDoc.exists() ? (instDoc.data().list || []) : [];
+    document.getElementById('activeInstCount').textContent = list.length;
+    const sortedInst = list.slice().sort((a, b) => (b.k - a.k) || (b.a - a.a));
+    document.getElementById('dbInstBody').innerHTML = sortedInst.map(row => `
+      <tr>
+        <td class="name-col">${escHtml(row.n)}</td>
+        <td class="num">${fmtTl(row.a)}</td>
+        <td class="center">
+          ${(+row.k) > 0
+            ? `<span class="badge">${row.k} ay</span>`
+            : `<span class="badge done">0 ay</span>`}
+        </td>
+        <td class="center">${escHtml(row.b || '')}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="4" style="text-align:center;color:#9ca3af;">Henüz kayıtlı taksit yok.</td></tr>';
+
+    document.getElementById('statusBox').textContent = 'Bir Yapı Kredi PDF dosyası (.pdf) seçin.';
+  } catch (err) {
+    document.getElementById('statusBox').textContent = 'Firestore bağlantı hatası: ' + err.message;
+  }
+}
+loadInitialState();
 
 /* ===== Yapı Kredi PDF ayrıştırıcı (koordinat tabanlı) ===== */
 function parseTrNum(s) {
@@ -867,6 +695,17 @@ function parseStatement(pages) {
     .filter(i => i.x < C.name[0] && DATE_RE.test(i.s))
     .sort((a, b) => a.vy - b.vy);
 
+  // Sayfa başında tarih/tutar olmadan sarkan "TL'lik işlemin X/Y taksidi" satırlarını bir önceki işleme çek
+  virtualItems.forEach(it => {
+    if (it.x >= C.name[0] && it.x < C.sector[0] && /TL['’]?\s*lik\s+işlemin|\d+\s*\/\s*\d+\s*taksidi/i.test(it.s)) {
+      const hasAmtOnSameLine = amtTokens.some(a => Math.abs(a.vy - it.vy) < 18);
+      if (!hasAmtOnSameLine) {
+        const prevAmt = amtTokens.filter(a => a.vy < it.vy).slice(-1)[0];
+        if (prevAmt) it.vy = prevAmt.vy + 1;
+      }
+    }
+  });
+
   const installments = [];
   const tx = [];
   const debugRows = [];
@@ -1008,8 +847,7 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
     }
     const res = parseStatement(pages);
     if (!res.tx.length && !res.installments.length) {
-      const sample = res.lines.slice(0, 12).join(' ¦ ').slice(0, 400);
-      throw new Error(`PDF'te metin var ama tanıdığım bir ekstre düzeni bulunamadı (okunan metin parçası: ${itemCount}). Okunan ilk satırlar: ${sample}`);
+      throw new Error('PDF\'te metin var ama tanıdığım bir ekstre düzeni bulunamadı.');
     }
     parsedData = res;
 
@@ -1043,18 +881,14 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
     if (res.okProv !== null) parts.push(`Provizyon: ${fmtTl(res.sumProv)} / PDF ${fmtTl(res.provHdr)} ${res.okProv ? '✓' : '✗'}`);
     const allOk = res.okMonth !== false && res.okKalan !== false && res.okSpend !== false && res.okProv !== false && res.okCards !== false && parts.length > 0;
     chk.className = 'check-bar ' + (allOk ? 'ok' : 'bad');
-    chk.innerHTML = (allOk ? '✅ Doğrulandı — ' : (parts.length ? '⚠️ Toplamlar tutmuyor, eksik/fazla satır olabilir — ' : '⚠️ PDF üst bilgisindeki toplamlar bulunamadı — ')) + parts.join('<br>');
+    chk.innerHTML = (allOk ? '✅ Doğrulandı — ' : (parts.length ? '⚠️ Toplamlar tutmuyor — ' : '⚠️ Üst bilgi toplamları bulunamadı — ')) + parts.join('<br>');
 
     document.getElementById('previewBody').innerHTML = res.installments.map((t, idx) => `
       <tr>
         <td class="center">${idx + 1}</td>
         <td class="name-col">${escHtml(t.name)} <span class="muted">(${t.rawCycle})</span></td>
         <td class="num">${fmtTl(t.amount)}</td>
-        <td class="center">
-          ${t.remaining > 0
-            ? `<span class="badge">${t.remaining} ay</span>`
-            : `<span class="badge done">0 ay</span>`}
-        </td>
+        <td class="center">${t.remaining > 0 ? `<span class="badge">${t.remaining} ay</span>` : `<span class="badge done">0 ay</span>`}</td>
       </tr>
     `).join('');
 
@@ -1064,7 +898,7 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
 
     previewArea.style.display = 'block';
     saveBtn.disabled = res.installments.length === 0;
-    statusBox.textContent = `Analiz tamamlandı (${res.format === 'B' ? 'resmi hesap özeti' : 'internet şubesi sayfası'}). Borç ${fmtTl(res.totalDebt)} + provizyon ${fmtTl(res.sumProv)} = ${fmtTl(res.totalDebt + res.sumProv)} | Dönem Taksit: ${res.installments.length} adet.`;
+    statusBox.textContent = `Analiz tamamlandı. Borç ${fmtTl(res.totalDebt)} + provizyon ${fmtTl(res.sumProv)} = ${fmtTl(res.totalDebt + res.sumProv)} | Dönem Taksit: ${res.installments.length} adet.`;
   } catch (err) {
     statusBox.textContent = 'PDF okunurken hata oluştu: ' + err.message;
   }
@@ -1080,29 +914,80 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
 
   const ym = document.getElementById('targetYm').value;
   const cardName = document.getElementById('cardName').value.trim() || 'Yapı Kredi kart';
+  const autoName = cardName + ' (taksitler)';
+  const totalDebt = Math.round((parsedData.totalDebt + parsedData.sumProv) * 100) / 100;
   const statusBox = document.getElementById('statusBox');
   const saveBtn = document.getElementById('saveBtn');
 
   saveBtn.disabled = true;
-  statusBox.textContent = 'Veritabanı güncelleniyor...';
-
-  const fd = new FormData();
-  fd.append('action', 'save_statement');
-  fd.append('ym', ym);
-  fd.append('card_name', cardName);
-  fd.append('total_debt', (Math.round((parsedData.totalDebt + parsedData.sumProv) * 100) / 100).toFixed(2));
-  fd.append('installments_json', JSON.stringify(parsedData.installments.map(t => ({ name: t.name, amount: t.amount, remaining: t.remaining, total: t.total }))));
-  fd.append('statement_json', JSON.stringify(parsedData.statement));
-  fd.append('sync_installments', '1');
+  statusBox.textContent = 'Firestore veritabanı güncelleniyor...';
 
   try {
-    const resp = await fetch('', { method: 'POST', body: fd });
-    const data = await resp.json();
-    if (!data.ok) {
-      throw new Error(data.err || 'Kayıt başarısız');
+    const mRef = doc(db, 'months', ym);
+    const mSnap = await getDoc(mRef);
+    const mData = mSnap.exists() ? mSnap.data() : { status: 'open', income: 0, items: [] };
+    if (totalDebt > 0) {
+      const idx = mData.items.findIndex(i => i.n === cardName || i.n === autoName);
+      if (idx >= 0) {
+        mData.items[idx].n = cardName;
+        mData.items[idx].a = totalDebt;
+      } else {
+        mData.items.push({ id: Date.now(), n: cardName, a: totalDebt, paid: 0, pays: [] });
+      }
     }
-    statusBox.textContent = `Kaydedildi! Dönem: ${data.ym} | Borç: ${fmtTl(data.total_debt)} | Taksit: ${data.installments_saved} adet | Ekstre işlemi: ${data.tx_saved} adet | Gelecek aylara yazılan taksit kalemi: ${data.future_saved || 0} ay.`;
-    setTimeout(() => location.reload(), 700);
+    await setDoc(mRef, mData);
+
+    await setDoc(doc(db, 'statements', ym), parsedData.statement);
+
+    const instList = parsedData.installments.map((t, i) => ({
+      id: Date.now() + i + 1,
+      n: t.name,
+      a: t.amount,
+      k: t.remaining,
+      b: ym,
+      tn: t.total || null
+    }));
+    await setDoc(doc(db, 'meta', 'installments'), { list: instList });
+
+    const loads = {};
+    for (const t of instList) {
+      for (let i = 1; i <= t.k; i++) {
+        const mm = addM(ym, i);
+        loads[mm] = Math.round(((loads[mm] || 0) + t.a) * 100) / 100;
+      }
+    }
+
+    const allMonthsSnap = await getDocs(collection(db, 'months'));
+    const existingMonths = {};
+    allMonthsSnap.forEach(d => { existingMonths[d.id] = d.data(); });
+
+    let futureSaved = 0;
+    for (const [mm, sum] of Object.entries(loads)) {
+      const md = existingMonths[mm] || { status: 'open', income: 0, items: [] };
+      if (md.status !== 'open') continue;
+      const exIdx = md.items.findIndex(i => i.n === cardName || i.n === autoName);
+      if (exIdx < 0) {
+        md.items.push({ id: Date.now() + Math.floor(Math.random() * 10000), n: autoName, a: sum, paid: 0, pays: [] });
+        await setDoc(doc(db, 'months', mm), md);
+        futureSaved++;
+      } else if (md.items[exIdx].n === autoName && (md.items[exIdx].paid || 0) <= sum + 0.005) {
+        md.items[exIdx].a = sum;
+        await setDoc(doc(db, 'months', mm), md);
+        futureSaved++;
+      }
+    }
+
+    for (const [mm, md] of Object.entries(existingMonths)) {
+      if (mm <= ym || loads[mm]) continue;
+      const before = md.items.length;
+      md.items = md.items.filter(i => !(i.n === autoName && (i.paid || 0) <= 0));
+      if (md.items.length !== before) {
+        await setDoc(doc(db, 'months', mm), md);
+      }
+    }
+
+    statusBox.textContent = `Kaydedildi! Dönem: ${ym} | Borç: ${fmtTl(totalDebt)} | Taksit: ${instList.length} adet | Ekstre: ${parsedData.tx.length} işlem | Gelecek: ${futureSaved} ay.`;
+    setTimeout(() => location.reload(), 800);
   } catch (err) {
     statusBox.textContent = 'Kayıt hatası: ' + err.message;
     saveBtn.disabled = false;
