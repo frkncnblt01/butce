@@ -862,7 +862,16 @@ function parseStatement(pages) {
 
     const amtMatch = curAmt.s.match(AMT_RE);
     const amtStr = amtMatch[1];
-    const curCode = (amtMatch[2] || 'TL').toUpperCase();
+    let curCode = (amtMatch[2] || '').toUpperCase();
+    if (!curCode) {
+      const curTok = band.find(i =>
+        i !== curAmt &&
+        Math.abs(i.vy - curAmt.vy) < 4 &&
+        i.x >= C.amount[0] && i.x < C.card[1] &&
+        /^(TL|EUR|USD|GBP)$/i.test(i.s)
+      );
+      curCode = curTok ? curTok.s.toUpperCase() : 'TL';
+    }
     let amount = parseTrNum(amtStr);
 
     const nameTxt = colTxt(C.name);
