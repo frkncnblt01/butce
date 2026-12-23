@@ -45,7 +45,7 @@
     gap: 6px;
     font-weight: 500;
   }
-  select, input[type="text"], input[type="file"], button {
+  select, input[type="text"], input[type="number"], input[type="file"], button {
     width: 100%;
     height: 40px;
     background: #0b1120;
@@ -76,6 +76,29 @@
     border-radius: 10px;
     font-size: 13px;
     margin-top: 12px;
+  }
+  .fx-bar {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: rgba(124, 58, 237, 0.08);
+    border: 1px solid rgba(139, 92, 246, 0.35);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .fx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .fx-item input {
+    width: 92px;
+    height: 32px;
+    padding: 0 8px;
+    text-align: right;
   }
   .check-bar {
     margin-top: 10px;
@@ -187,7 +210,7 @@
 
   <div class="card">
     <h1>Yapı Kredi PDF Ekstre ile Borç & Taksit Güncelle</h1>
-    <p class="muted">Seçili döneme yansıyan tüm taksitleri (son taksidi ve taksitli iadeler dahil) listeler; sonraki aylara kalan taksit sayısını <code>toplam - mevcut</code> olarak gösterir. <b>İki tür PDF okunur:</b> internet şubesindeki "Güncel Dönem İşlemleri" sayfası ve resmi "Hesap Özeti" (ay sonu ekstresi). Dönem otomatik seçilir. <b>PDF'i indirirken:</b> Yazdır → Hedef: <b>"PDF olarak kaydet"</b> seçin. Tüm işlemler doğrudan Firebase veritabanına kaydedilir.</p>
+    <p class="muted">Seçili döneme yansıyan tüm taksitleri (son taksidi ve taksitli iadeler dahil) listeler; sonraki aylara kalan taksit sayısını <code>toplam - mevcut</code> olarak gösterir. <b>İki tür PDF okunur:</b> internet şubesindeki "Güncel Dönem İşlemleri" (TL + EUR/USD/GBP dövizli) ve resmi "Hesap Özeti". Dönem otomatik seçilir. <b>PDF'i indirirken:</b> Yazdır → Hedef: <b>"PDF olarak kaydet"</b> seçin.</p>
 
     <div class="controls">
       <label>
@@ -222,7 +245,10 @@
         <div>Dönem Taksit Toplamı: <strong id="prevMonthSum">0,00 ₺</strong></div>
         <div>Tüm İşlem: <strong id="prevTxCount">0</strong></div>
       </div>
+
+      <div id="fxBar" class="fx-bar"></div>
       <div id="checkBar" class="check-bar"></div>
+
       <div class="table-wrap">
         <table>
           <colgroup>
@@ -287,9 +313,34 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 let parsedData = null;
+const fxRates = { TL: 1, EUR: 40, USD: 38, GBP: 48 };
+const CUR_SYM = { TL: '₺', EUR: '€', USD: '$', GBP: '£' };
 
-function fmtTl(n) {
-  return (+n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+// Güncel döviz kurlarını arka planda çek (hata olursa varsayılanlar kullanılır)
+(async () => {
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/TRY');
+    const j = await r.json();
+    if (j && j.rates) {
+      if (j.rates.EUR) fxRates.EUR = Math.round((1 / j.rates.EUR) * 100) / 100;
+      if (j.rates.USD) fxRates.USD = Math.round((1 / j.rates.USD) * 100) / 100;
+      if (j.rates.GBP) fxRates.GBP = Math.round((1 / j.rates.GBP) * 100) / 100;
+      if (parsedData) renderSummaryAndFx();
+    }
+  } catch (_) {}
+})();
+
+function fmtCur(n, cur = 'TL') {
+  return (+n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (CUR_SYM[cur] || cur);
+}
+function fmtTl(n) { return fmtCur(n, 'TL'); }
+function fmtMultiCur(obj) {
+  const parts = [];
+  if (Math.abs(obj.TL || 0) > 0.001 || (!obj.EUR && !obj.USD && !obj.GBP)) parts.push(fmtCur(obj.TL || 0, 'TL'));
+  for (const c of ['EUR', 'USD', 'GBP']) {
+    if (Math.abs(obj[c] || 0) > 0.001) parts.push(fmtCur(obj[c], c));
+  }
+  return parts.join(' + ');
 }
 function escHtml(s) {
   return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -299,6 +350,7 @@ function addM(ym, n) {
   y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
   return y + '-' + String(m + 1).padStart(2, '0');
 }
+const r2 = v => Math.round(v * 100) / 100;
 
 async function loadInitialState() {
   const sel = document.getElementById('targetYm');
@@ -339,7 +391,12 @@ loadInitialState();
 /* ===== Yapı Kredi PDF ayrıştırıcı (koordinat tabanlı) ===== */
 function parseTrNum(s) {
   if (s === undefined || s === null) return 0;
-  const c = String(s).replace(/[^\d.,+-]/g, '').replace(/\./g, '').replace(',', '.');
+  let c = String(s).replace(/[^\d.,+-]/g, '');
+  if (!c) return 0;
+  // Hem "1.234,56" hem de nadir "0.00" durumunu destekle
+  if (c.includes(',')) {
+    c = c.replace(/\./g, '').replace(',', '.');
+  }
   const v = parseFloat(c);
   return Number.isFinite(v) ? v : 0;
 }
@@ -386,6 +443,59 @@ function findHeaderCols(items) {
     card:   [(kart ? kart.x : 347) - 2, (puan ? puan.x : 413) - 3],
     kalan:  [(kal ? kal.x : 442) - 6, (kal ? kal.x : 442) + 60]
   };
+}
+
+// Sayfa 1 üst bilgisindeki 4 satırlı (TL, EUR, USD, GBP) değerleri koordinatla okur
+function parseHeaderCurrencyBlock(pageItems, tableTopY) {
+  const hdrItems = pageItems.filter(i => i.y > tableTopY);
+  const AMT_CUR = /^([+-]?\d{1,3}(?:\.\d{3})*,\d{2}|[+-]?\d+[.,]\d{2})\s*(TL|EUR|USD|GBP)$/i;
+
+  // Sol sütundaki etiket başlıklarını bul
+  const labelAnchors = [];
+  const patterns = [
+    { key: 'debt',  re: /^(Güncel|Dönem)\s+Bor[çc]/i },
+    { key: 'prov',  re: /^Bekleyen\s+Provizyon/i },
+    { key: 'kalan', re: /^Kalan\s+Taksit\s+Toplam/i },
+    { key: 'total', re: /^Toplam\s+Bor[çc]/i },
+    { key: 'donem', re: /^(Bu\s+Döneme\s+)?Yansıyacak/i },
+    { key: 'other', re: /^(Kart\s+No|Müşteri|Hesap\s+Kesim|Son\s+Ödeme|Kart\s+Limiti|Kullanılabilir|Nakit\s+Çekim)/i }
+  ];
+
+  for (const it of hdrItems) {
+    if (it.x > 250) continue;
+    for (const p of patterns) {
+      if (p.re.test(it.s)) {
+        labelAnchors.push({ key: p.key, x: it.x, y: it.y });
+        break;
+      }
+    }
+  }
+  labelAnchors.sort((a, b) => b.y - a.y);
+
+  const res = {
+    debt:  { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    prov:  { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    kalan: { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    total: { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    donem: { TL: 0, EUR: 0, USD: 0, GBP: 0 }
+  };
+
+  for (let i = 0; i < labelAnchors.length; i++) {
+    const cur = labelAnchors[i];
+    if (cur.key === 'other') continue;
+    const prevY = i > 0 ? labelAnchors[i - 1].y : cur.y + 40;
+    const nextY = i + 1 < labelAnchors.length ? labelAnchors[i + 1].y : cur.y - 40;
+    const topY = Math.min(cur.y + 34, (cur.y + prevY) / 2);
+    const botY = Math.max(cur.y - 34, (cur.y + nextY) / 2);
+
+    const vals = hdrItems.filter(it => it.x > cur.x + 20 && it.y <= topY && it.y >= botY && AMT_CUR.test(it.s));
+    for (const v of vals) {
+      const m = v.s.match(AMT_CUR);
+      const c = m[2].toUpperCase();
+      res[cur.key][c] = parseTrNum(m[1]);
+    }
+  }
+  return res;
 }
 
 const MERCHANT_ALIAS = [
@@ -440,7 +550,7 @@ function cleanName(raw) {
     .replace(/\s+/g, ' ').trim();
   for (const [re, nice] of MERCHANT_ALIAS) if (re.test(s)) return nice;
   const t = s
-    .replace(/\b(TR|GB|GBR|GBGB|IR|IRIR|NICY|WAUS|CAUS|ISTANBUL|İSTANBUL|ANKARA|ADANA|AKSARAY|BURSA|MUĞLA|SİVAS|LONDON|LARNACA|CORK|BELLEVUE)\b/gi, ' ')
+    .replace(/\b(TR|GB|GBR|GBGB|IR|IRIR|NICY|WAUS|CAUS|DEU|DEDE|NLNL|ISTANBUL|İSTANBUL|ANKARA|ADANA|AKSARAY|BURSA|MUĞLA|SİVAS|LONDON|LARNACA|CORK|BELLEVUE|MUENCHEN)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim();
   return (t.replace(/[.\s]+$/, '') || s || 'İşlem').slice(0, 40);
 }
@@ -448,7 +558,7 @@ function cleanName(raw) {
 function categorize(sector, name) {
   const n = String(name || '').toUpperCase(), s = String(sector || '').toUpperCase();
   if (/TOYZZ|ARMAGAN|ARMAĞAN|BEBEK|KARAMELA|KIDS/.test(n)) return '🧸 Çocuk';
-  if (/MUDO|PENT[İI]|WAIKIKI|\bGAP\b/.test(n)) return '👕 Giyim';
+  if (/MUDO|PENT[İI]|WAIKIKI|\bGAP\b|COLUMBIA/.test(n)) return '👕 Giyim';
   if (/OBILET|ENUYGUN/.test(n) || /SEYAHAT/.test(s)) return '✈️ Seyahat';
   if (/BENZIN|YAKIT/.test(s) || /PETROL|TRUVA/.test(n)) return '⛽ Akaryakıt';
   if (/SIGORTA|EMEKL/.test(s) || /ALLIANZ|SOMPO|HDI/.test(n)) return '🛡️ Sigorta & Emeklilik';
@@ -568,17 +678,17 @@ function parseStatementB(pages) {
     const base = cleanName(r.desc);
     const cat = categorize('', base + ' ' + r.desc);
     if (plus) {
-      tx.push({ d: r.d, n: base + ' (iade)', a: -Math.abs(amt), t: 'N', k: '', card, cat });
+      tx.push({ d: r.d, n: base + ' (iade)', a: -Math.abs(amt), cur: 'TL', origAmt: -Math.abs(amt), t: 'N', k: '', card, cat });
       if (r.cycle) pending.push({ neg: true, base, amt: Math.abs(amt), ek: r.ek, cycle: r.cycle });
       continue;
     }
     if (r.cycle) {
       const remaining = r.cycle.tot - r.cycle.cur;
-      const kalanTutar = r.kalan !== null ? r.kalan : Math.round(amt * remaining * 100) / 100;
-      tx.push({ d: r.d, n: base, a: amt, t: 'T', k: `${r.cycle.cur}/${r.cycle.tot}`, card, cat });
+      const kalanTutar = r.kalan !== null ? r.kalan : r2(amt * remaining);
+      tx.push({ d: r.d, n: base, a: amt, cur: 'TL', origAmt: amt, t: 'T', k: `${r.cycle.cur}/${r.cycle.tot}`, card, cat });
       pending.push({ neg: false, base, amt, ek: r.ek, cycle: r.cycle, remaining, kalanTutar, date: r.d, txIdx: tx.length - 1 });
     } else {
-      tx.push({ d: r.d, n: base, a: amt, t: 'N', k: '', card, cat });
+      tx.push({ d: r.d, n: base, a: amt, cur: 'TL', origAmt: amt, t: 'N', k: '', card, cat });
     }
   }
   const cancelled = new Set();
@@ -593,7 +703,6 @@ function parseStatementB(pages) {
     debugRows.push(`[${p.cycle.cur}/${p.cycle.tot}] ${p.date} ${name} => ${p.amt.toFixed(2)} | kalan ${p.remaining} ay (${p.kalanTutar.toFixed(2)})`);
   });
 
-  const r2 = v => Math.round(v * 100) / 100;
   const sumNT = r2(tx.reduce((s, x) => s + x.a, 0));
   const sumMonth = r2(installments.reduce((s, t) => s + t.amount, 0));
   const sumKalan = r2(installments.reduce((s, t) => s + t.kalanTutar, 0));
@@ -606,31 +715,36 @@ function parseStatementB(pages) {
   tx.sort((a, b) => b.a - a.a);
   const statement = { items: tx, prev: prevDebt, tot: totalDebt, over: sumNT, at: new Date().toLocaleString('tr-TR') };
   const skippedRows = rows.filter(r => !r.raw).map(r => `${r.d} ${r.desc}`);
-  return { format: 'B', skippedRows, totalDebt, detectedYm, installments, lines, debugRows, statement, tx,
-           sumMonth, sumKalan, donemTaksitHdr: 0, kalanTaksitHdr, okMonth: null, okKalan,
-           sumNT, sumProv: 0, provHdr: 0, okSpend, okProv: null, okCards, cardTotals, paySum, prevDebt, spendRef, devreden };
+  return {
+    format: 'B', skippedRows, totalDebt,
+    debtByCur: { TL: totalDebt, EUR: 0, USD: 0, GBP: 0 },
+    provByCur: { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    provHdrByCur: { TL: 0, EUR: 0, USD: 0, GBP: 0 },
+    spendByCur: { TL: sumNT, EUR: 0, USD: 0, GBP: 0 },
+    detectedYm, installments, lines, debugRows, statement, tx,
+    sumMonth, sumKalan, donemTaksitHdr: 0, kalanTaksitHdr, okMonth: null, okKalan,
+    sumNT, sumProv: 0, provHdr: 0, okSpend, okProv: null, okCards, cardTotals, paySum, prevDebt, spendRef, devreden,
+    fxChecks: []
+  };
 }
 
-/* ===== Format A: Bireysel İnternet Şubesi "Güncel Dönem İşlemleri" ===== */
+/* ===== Format A: Bireysel İnternet Şubesi "Güncel Dönem İşlemleri" (Çoklu Döviz Destekli) ===== */
 function parseStatement(pages) {
   if (isFormatB(pages)) return parseStatementB(pages);
   const lines = pagesToLines(pages);
   const fullText = lines.join('\n');
 
-  const num = '([\\d.]+,\\d{2})';
-  const gm = (re) => { const m = fullText.match(re); return m ? parseTrNum(m[1]) : 0; };
-  let totalDebt = gm(new RegExp('Dönem\\s+Borcu\\s*:?\\s*' + num)) ||
-                  gm(new RegExp('Güncel\\s+Borç\\s*:?\\s*' + num)) ||
-                  gm(new RegExp('Toplam\\s+Borç\\s*:?\\s*' + num));
-  const kalanTaksitHdr = gm(new RegExp('Kalan\\s+Taksit\\s+Toplamı\\s*:?\\s*' + num));
-  let donemTaksitHdr = 0;
-  const yi = lines.findIndex(l => /Yansıyacak/i.test(l));
-  if (yi >= 0) {
-    for (let k = yi; k <= yi + 2 && !donemTaksitHdr; k++) {
-      const m = (lines[k] || '').match(new RegExp(num + '\\s*TL', 'i'));
-      if (m) donemTaksitHdr = parseTrNum(m[1]);
-    }
-  }
+  const p0 = pages[0] || [];
+  const hdrY0 = p0.filter(i => i.s === 'İşlemler' || i.s === 'Tutar').map(i => i.y);
+  const tableTopY0 = hdrY0.length ? Math.max(...hdrY0) - 6 : 400;
+  const hdr = parseHeaderCurrencyBlock(p0, tableTopY0);
+
+  const debtByCur = hdr.debt;
+  const provHdrByCur = hdr.prov;
+  const totalDebt = debtByCur.TL;
+  const kalanTaksitHdr = hdr.kalan.TL;
+  const donemTaksitHdr = hdr.donem.TL;
+  const provHdr = provHdrByCur.TL;
 
   let detectedYm = '';
   const km = fullText.match(/Hesap\s+Kesim\s+Tarihi\s*:?\s*(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/i);
@@ -643,9 +757,9 @@ function parseStatement(pages) {
     detectedYm = `${y}-${String(mo).padStart(2, '0')}`;
   }
 
-  const C = findHeaderCols(pages[0] || []);
+  const C = findHeaderCols(p0);
   const DATE_RE = /^\d{1,2}[./]\d{1,2}[./]\d{4}$/;
-  const AMT_RE = /^([+-]?\d{1,3}(?:\.\d{3})*,\d{2}|[+-]?\d+,\d{2})(?:\s*TL)?$/;
+  const AMT_RE = /^([+-]?\d{1,3}(?:\.\d{3})*,\d{2}|[+-]?\d+[.,]\d{2})(?:\s*(TL|EUR|USD|GBP))?$/i;
   const HDR_RE = /^(İşlemler|Sektör|Tutar|Kart No|Puan|Teklif|Slip|İşlem|Tarihi|Taksit|Kalan Tutar\s*\/?|Borcu|Önceki Dönem.*|Bireysel İnternet Şubesi.*|Yapı ve Kredi.*|www\.yapikredi.*|Büyük Mükellefler.*|Ticaret Sicil.*|Mersis No.*|İşletmenin Merkezi.*|D Blok.*|Tel:.*|Faks:.*|\d+\/\d+|https?:\/\/.*)$/;
 
   let prevDebt = 0, paySum = 0;
@@ -655,11 +769,15 @@ function parseStatement(pages) {
   for (let p = 0; p < pages.length; p++) {
     const items = pages[p];
     const pC = findHeaderCols(items);
-    const prevItem = items.find(i => /^Önceki Dönem/i.test(i.s));
-    if (prevItem) {
-      const pa = items.filter(i => i.x >= pC.amount[0] && i.x < pC.amount[1] && Math.abs(i.y - prevItem.y) < 12 && AMT_RE.test(i.s))
-        .sort((a, b) => Math.abs(a.y - prevItem.y) - Math.abs(b.y - prevItem.y))[0];
-      if (pa) prevDebt = parseTrNum(pa.s.match(AMT_RE)[1]);
+
+    // Tüm Önceki Dönem (TL, EUR, USD, GBP) satırlarını yakala ve tablodan hariç tut
+    const prevItems = items.filter(i => /^Önceki Dönem/i.test(i.s));
+    for (const pi of prevItems) {
+      if (/TL/i.test(pi.s) || !/(EUR|USD|GBP)/i.test(pi.s)) {
+        const pa = items.filter(i => i.x >= pC.amount[0] && i.x < pC.amount[1] && Math.abs(i.y - pi.y) < 14 && AMT_RE.test(i.s))
+          .sort((a, b) => Math.abs(a.y - pi.y) - Math.abs(b.y - pi.y))[0];
+        if (pa) prevDebt = parseTrNum(pa.s.match(AMT_RE)[1]);
+      }
     }
 
     const hdrY = items.filter(i => i.s === 'İşlemler' || i.s === 'Tutar').map(i => i.y);
@@ -670,7 +788,7 @@ function parseStatement(pages) {
       if (HDR_RE.test(it.s)) continue;
       if (/^\d{2}:\d{2}:\d{2}$/.test(it.s)) continue;
       if (/^\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}$/.test(it.s)) continue;
-      if (prevItem && Math.abs(it.y - prevItem.y) < 12) continue;
+      if (prevItems.some(pi => Math.abs(it.y - pi.y) < 14)) continue;
 
       let normX = it.x;
       if (it.x >= pC.kalan[0]) normX = C.kalan[0] + 2;
@@ -697,7 +815,6 @@ function parseStatement(pages) {
     .filter(i => i.x < C.name[0] && DATE_RE.test(i.s))
     .sort((a, b) => a.vy - b.vy);
 
-  // "TL'lik işlemin..." ile başlayan (başında mağaza adı olmayan) devam satırlarını her zaman bir önceki tutara bağla
   virtualItems.forEach(it => {
     if (it.x >= C.name[0] && it.x < C.sector[0] && /^\s*TL['’]?\s*lik\s+işlemin/i.test(it.s)) {
       const prevAmt = amtTokens.filter(a => a.vy < it.vy - 4).slice(-1)[0];
@@ -735,8 +852,11 @@ function parseStatement(pages) {
       matchedDate = `${String(dmm[1]).padStart(2, '0')}/${String(dmm[2]).padStart(2, '0')}/${dmm[3]}`;
     }
 
-    const amtStr = curAmt.s.match(AMT_RE)[1];
+    const amtMatch = curAmt.s.match(AMT_RE);
+    const amtStr = amtMatch[1];
+    const curCode = (amtMatch[2] || 'TL').toUpperCase();
     let amount = parseTrNum(amtStr);
+
     const nameTxt = colTxt(C.name);
     const sectorTxt = colTxt(C.sector);
     const cardTxt = colTxt(C.card);
@@ -750,20 +870,20 @@ function parseStatement(pages) {
     const isRefund = /iade/i.test(nameTxt);
     const plus = /^\+/.test(amtStr);
 
-    // Taksitli iade (örn: LCWAIKIKI 1/6taksidi +305,97 TL | -1.530,00 TL/5)
+    // Taksitli iade
     if (cm && (isRefund || plus)) {
       const cur = parseInt(cm[1], 10), tot = parseInt(cm[2], 10);
       if (cur && tot && tot >= cur) {
         const absAmt = Math.abs(amount);
         const kalM = kalanTxt.match(/([-+]?[\d.]+,\d{2})\s*TL\s*\/\s*(\d+)/i);
         const remaining = tot - cur;
-        const kalanTutar = kalM ? -Math.abs(parseTrNum(kalM[1])) : -Math.round(absAmt * remaining * 100) / 100;
+        const kalanTutar = kalM ? -Math.abs(parseTrNum(kalM[1])) : -r2(absAmt * remaining);
         const base = cleanName(nameTxt.replace(cm[0], ''));
         const name = base + ' (İade)' + (isEk ? ' (Ek Kart)' : '');
 
         installments.push({ name, amount: -absAmt, remaining, total: tot, kalanTutar, rawCycle: `${cur}/${tot}`, ek: isEk, date: matchedDate });
-        tx.push({ d: matchedDate, n: base + ' (iade)', a: -absAmt, t: 'T', k: `${cur}/${tot}`, card: cardLabel, cat: categorize(sectorTxt, base) });
-        debugRows.push(`[İADE ${cur}/${tot}] ${matchedDate} ${name} => -${absAmt.toFixed(2)} | kalan ${remaining} ay (${kalanTutar.toFixed(2)})`);
+        tx.push({ d: matchedDate, n: base + ' (iade)', a: -absAmt, cur: curCode, origAmt: -absAmt, t: 'T', k: `${cur}/${tot}`, card: cardLabel, cat: categorize(sectorTxt, base) });
+        debugRows.push(`[İADE ${cur}/${tot}] ${matchedDate} ${name} => -${absAmt.toFixed(2)} ${curCode} | kalan ${remaining} ay (${kalanTutar.toFixed(2)})`);
         continue;
       }
     }
@@ -774,18 +894,18 @@ function parseStatement(pages) {
       const origM = nameTxt.match(/([\d.]+(?:,\d{1,2})?)\s*TL['’]?\s*lik/i);
       const orig = origM ? parseTrNum(origM[1]) : 0;
       const merchantRaw = origM ? nameTxt.slice(0, origM.index) : nameTxt.replace(cm[0], '');
-      if (!(amount > 0) && orig > 0) amount = Math.round(orig / tot * 100) / 100;
+      if (!(amount > 0) && orig > 0) amount = r2(orig / tot);
       if (!(amount > 0)) continue;
 
       const kalM = kalanTxt.match(/([\d.]+,\d{2})\s*TL\s*\/\s*(\d+)/i);
       const remaining = tot - cur;
-      const kalanTutar = kalM ? parseTrNum(kalM[1]) : Math.round(amount * remaining * 100) / 100;
+      const kalanTutar = kalM ? parseTrNum(kalM[1]) : r2(amount * remaining);
       const base = cleanName(merchantRaw);
       const name = base + (isEk ? ' (Ek Kart)' : '');
 
       installments.push({ name, amount, remaining, total: tot, kalanTutar, rawCycle: `${cur}/${tot}`, ek: isEk, date: matchedDate });
-      tx.push({ d: matchedDate, n: base, a: amount, t: 'T', k: `${cur}/${tot}`, card: cardLabel, cat: categorize(sectorTxt, base) });
-      debugRows.push(`[${cur}/${tot}] ${matchedDate} ${name} => ${amount.toFixed(2)} | kalan ${remaining} ay (${kalanTutar.toFixed(2)})`);
+      tx.push({ d: matchedDate, n: base, a: amount, cur: curCode, origAmt: amount, t: 'T', k: `${cur}/${tot}`, card: cardLabel, cat: categorize(sectorTxt, base) });
+      debugRows.push(`[${cur}/${tot}] ${matchedDate} ${name} => ${amount.toFixed(2)} ${curCode} | kalan ${remaining} ay (${kalanTutar.toFixed(2)})`);
       continue;
     }
 
@@ -794,37 +914,112 @@ function parseStatement(pages) {
 
     const base = cleanName(nameTxt);
     if (plus) {
-      tx.push({ d: matchedDate, n: base + ' (iade)', a: -Math.abs(amount), t: 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
+      tx.push({ d: matchedDate, n: base + ' (iade)', a: -Math.abs(amount), cur: curCode, origAmt: -Math.abs(amount), t: 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
     } else {
-      tx.push({ d: matchedDate, n: base, a: amount, t: isProv ? 'B' : 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
+      tx.push({ d: matchedDate, n: base, a: amount, cur: curCode, origAmt: amount, t: isProv ? 'B' : 'N', k: '', card: cardLabel, cat: categorize(sectorTxt, base) });
+      if (curCode !== 'TL') {
+        debugRows.push(`[DÖVİZ${isProv ? ' PROV' : ''}] ${matchedDate} ${base} => ${amount.toFixed(2)} ${curCode}`);
+      }
     }
   }
 
-  const r2 = v => Math.round(v * 100) / 100;
-  const sumType = t => r2(tx.filter(x => x.t === t).reduce((s, x) => s + x.a, 0));
-  const sumNT = r2(sumType('N') + sumType('T'));
-  const sumProv = sumType('B');
-  let provHdr = 0;
-  const pi = lines.findIndex(l => /Bekleyen\s+Provizyon/i.test(l));
-  if (pi >= 0) {
-    for (let k = pi; k <= pi + 2 && !provHdr; k++) {
-      const m = (lines[k] || '').match(new RegExp(num + '\\s*TL', 'i'));
-      if (m) provHdr = parseTrNum(m[1]);
-    }
+  // Para birimi bazlı toplamlar
+  const spendByCur = { TL: 0, EUR: 0, USD: 0, GBP: 0 };
+  const provByCur  = { TL: 0, EUR: 0, USD: 0, GBP: 0 };
+  for (const x of tx) {
+    const c = x.cur || 'TL';
+    if (x.t === 'B') provByCur[c] = r2((provByCur[c] || 0) + x.origAmt);
+    else spendByCur[c] = r2((spendByCur[c] || 0) + x.origAmt);
   }
+
+  const sumNT = spendByCur.TL;
+  const sumProv = provByCur.TL;
   const okSpend = totalDebt > 0 ? Math.abs(sumNT - totalDebt) < 0.05 : null;
   const okProv = provHdr > 0 ? Math.abs(sumProv - provHdr) < 0.05 : null;
-  tx.sort((a, b) => b.a - a.a);
-  const statement = { items: tx, prev: prevDebt, tot: totalDebt, over: sumNT, at: new Date().toLocaleString('tr-TR') };
+
+  // Döviz doğrulamaları (EUR, USD, GBP)
+  const fxChecks = [];
+  for (const c of ['EUR', 'USD', 'GBP']) {
+    if (debtByCur[c] > 0 || spendByCur[c] > 0) {
+      const ok = Math.abs(spendByCur[c] - debtByCur[c]) < 0.05;
+      fxChecks.push({ label: `Harcama (${c}): ${fmtCur(spendByCur[c], c)} / PDF ${fmtCur(debtByCur[c], c)}`, ok });
+    }
+    if (provHdrByCur[c] > 0 || provByCur[c] > 0) {
+      const ok = Math.abs(provByCur[c] - provHdrByCur[c]) < 0.05;
+      fxChecks.push({ label: `Provizyon (${c}): ${fmtCur(provByCur[c], c)} / PDF ${fmtCur(provHdrByCur[c], c)}`, ok });
+    }
+  }
 
   const sumMonth = r2(installments.reduce((s, t) => s + t.amount, 0));
   const sumKalan = r2(installments.reduce((s, t) => s + t.kalanTutar, 0));
   const okMonth = donemTaksitHdr > 0 ? Math.abs(sumMonth - donemTaksitHdr) < 0.05 : null;
   const okKalan = kalanTaksitHdr > 0 ? Math.abs(sumKalan - kalanTaksitHdr) < 0.05 : null;
 
-  return { totalDebt, detectedYm, installments, lines, debugRows, statement, tx,
-           sumMonth, sumKalan, donemTaksitHdr, kalanTaksitHdr, okMonth, okKalan,
-           sumNT, sumProv, provHdr, okSpend, okProv, paySum, prevDebt };
+  return {
+    format: 'A', totalDebt, debtByCur, provByCur, provHdrByCur, spendByCur,
+    detectedYm, installments, lines, debugRows, tx,
+    sumMonth, sumKalan, donemTaksitHdr, kalanTaksitHdr, okMonth, okKalan,
+    sumNT, sumProv, provHdr, okSpend, okProv, fxChecks, paySum, prevDebt
+  };
+}
+
+function getActiveFxCurrencies(res) {
+  const list = [];
+  for (const c of ['EUR', 'USD', 'GBP']) {
+    if ((res.debtByCur[c] || 0) > 0 || (res.provByCur[c] || 0) > 0) list.push(c);
+  }
+  return list;
+}
+
+function calcTotalCardTl(res) {
+  let total = (res.debtByCur.TL || 0) + (res.provByCur.TL || 0);
+  for (const c of ['EUR', 'USD', 'GBP']) {
+    const amt = (res.debtByCur[c] || 0) + (res.provByCur[c] || 0);
+    if (amt > 0) total += amt * (fxRates[c] || 1);
+  }
+  return r2(total);
+}
+
+function renderSummaryAndFx() {
+  if (!parsedData) return;
+  const res = parsedData;
+  const cardTotalTl = calcTotalCardTl(res);
+
+  document.getElementById('prevDebt').textContent = fmtMultiCur(res.debtByCur);
+  document.getElementById('prevDebtLbl').textContent = res.format === 'B' ? 'Dönem Borcu' : 'Güncel Borç';
+  document.getElementById('prevProv').textContent = fmtMultiCur(res.provByCur);
+  document.getElementById('prevCardTotal').textContent = fmtTl(cardTotalTl);
+  document.getElementById('prevCount').textContent = `${res.installments.length} adet`;
+  document.getElementById('prevMonthSum').textContent = fmtTl(res.sumMonth);
+  document.getElementById('prevTxCount').textContent = `${res.tx.length} adet`;
+
+  const fxBar = document.getElementById('fxBar');
+  const activeFx = getActiveFxCurrencies(res);
+  if (activeFx.length) {
+    fxBar.style.display = 'flex';
+    fxBar.innerHTML = `<strong>💱 Döviz Kuru (TL karşılığı için):</strong>` + activeFx.map(c => {
+      const amt = r2((res.debtByCur[c] || 0) + (res.provByCur[c] || 0));
+      const tlEq = r2(amt * (fxRates[c] || 1));
+      return `
+        <div class="fx-item">
+          <span>1 ${c} =</span>
+          <input type="number" step="0.01" min="0" data-fx="${c}" value="${fxRates[c]}">
+          <span>₺ <span class="muted" style="margin:0;">(${fmtCur(amt, c)} ≈ ${fmtTl(tlEq)})</span></span>
+        </div>`;
+    }).join('');
+    fxBar.querySelectorAll('input[data-fx]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const c = inp.dataset.fx;
+        const v = parseFloat(inp.value);
+        if (Number.isFinite(v) && v >= 0) {
+          fxRates[c] = v;
+          renderSummaryAndFx();
+        }
+      });
+    });
+  } else {
+    fxBar.style.display = 'none';
+  }
 }
 
 document.getElementById('pdfInput').addEventListener('change', async (e) => {
@@ -861,13 +1056,7 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
       sel.value = res.detectedYm;
     }
 
-    document.getElementById('prevDebt').textContent = fmtTl(res.totalDebt);
-    document.getElementById('prevDebtLbl').textContent = res.format === 'B' ? 'Dönem Borcu' : 'Güncel Borç';
-    document.getElementById('prevProv').textContent = fmtTl(res.sumProv);
-    document.getElementById('prevCardTotal').textContent = fmtTl(res.totalDebt + res.sumProv);
-    document.getElementById('prevCount').textContent = `${res.installments.length} adet`;
-    document.getElementById('prevMonthSum').textContent = fmtTl(res.sumMonth);
-    document.getElementById('prevTxCount').textContent = `${res.tx.length} adet`;
+    renderSummaryAndFx();
 
     const chk = document.getElementById('checkBar');
     const parts = [];
@@ -875,10 +1064,15 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
     if (res.okKalan !== null) parts.push(`Kalan taksit: okunan ${fmtTl(res.sumKalan)} / PDF ${fmtTl(res.kalanTaksitHdr)} ${res.okKalan ? '✓' : '✗'}`);
     if (res.okSpend !== null) parts.push(res.format === 'B'
       ? `İşlemler: ${fmtTl(res.sumNT)} / Dönem İçi Harcamalar ${fmtTl(res.spendRef)} ${res.okSpend ? '✓' : '✗'}`
-      : `Harcama (tek çekim + taksit): ${fmtTl(res.sumNT)} / Güncel Borç ${fmtTl(res.totalDebt)} ${res.okSpend ? '✓' : '✗'}`);
+      : `Harcama (TL): ${fmtTl(res.sumNT)} / Güncel Borç ${fmtTl(res.totalDebt)} ${res.okSpend ? '✓' : '✗'}`);
     if (res.okCards !== null && res.okCards !== undefined) parts.push(`Kart toplamları (Asıl ${fmtTl(res.cardTotals.main)} · Ek ${fmtTl(res.cardTotals.ek)}) ${res.okCards ? '✓' : '✗'}`);
-    if (res.okProv !== null) parts.push(`Provizyon: ${fmtTl(res.sumProv)} / PDF ${fmtTl(res.provHdr)} ${res.okProv ? '✓' : '✗'}`);
-    const allOk = res.okMonth !== false && res.okKalan !== false && res.okSpend !== false && res.okProv !== false && res.okCards !== false && parts.length > 0;
+    if (res.okProv !== null) parts.push(`Provizyon (TL): ${fmtTl(res.sumProv)} / PDF ${fmtTl(res.provHdr)} ${res.okProv ? '✓' : '✗'}`);
+    for (const fc of (res.fxChecks || [])) {
+      parts.push(`${fc.label} ${fc.ok ? '✓' : '✗'}`);
+    }
+
+    const fxAllOk = (res.fxChecks || []).every(fc => fc.ok);
+    const allOk = res.okMonth !== false && res.okKalan !== false && res.okSpend !== false && res.okProv !== false && res.okCards !== false && fxAllOk && parts.length > 0;
     chk.className = 'check-bar ' + (allOk ? 'ok' : 'bad');
     chk.innerHTML = (allOk ? '✅ Doğrulandı — ' : (parts.length ? '⚠️ Toplamlar tutmuyor — ' : '⚠️ Üst bilgi toplamları bulunamadı — ')) + parts.join('<br>');
 
@@ -896,8 +1090,8 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
       res.debugRows.join('\n');
 
     previewArea.style.display = 'block';
-    saveBtn.disabled = res.installments.length === 0;
-    statusBox.textContent = `Analiz tamamlandı. Borç ${fmtTl(res.totalDebt)} + provizyon ${fmtTl(res.sumProv)} = ${fmtTl(res.totalDebt + res.sumProv)} | Dönem Taksit: ${res.installments.length} adet.`;
+    saveBtn.disabled = res.installments.length === 0 && res.tx.length === 0;
+    statusBox.textContent = `Analiz tamamlandı. Karta yazılacak toplam: ${fmtTl(calcTotalCardTl(res))} | Dönem Taksit: ${res.installments.length} adet.`;
   } catch (err) {
     statusBox.textContent = 'PDF okunurken hata oluştu: ' + err.message;
   }
@@ -906,7 +1100,8 @@ document.getElementById('pdfInput').addEventListener('change', async (e) => {
 document.getElementById('saveBtn').addEventListener('click', async () => {
   if (!parsedData) return;
 
-  if ((parsedData.okMonth === false || parsedData.okKalan === false || parsedData.okSpend === false || parsedData.okProv === false || parsedData.okCards === false) &&
+  const fxBad = (parsedData.fxChecks || []).some(fc => !fc.ok);
+  if ((parsedData.okMonth === false || parsedData.okKalan === false || parsedData.okSpend === false || parsedData.okProv === false || parsedData.okCards === false || fxBad) &&
       !confirm('Okunan toplamlar PDF üst bilgisiyle tutmuyor. Yine de kaydedilsin mi?')) {
     return;
   }
@@ -914,7 +1109,7 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
   const ym = document.getElementById('targetYm').value;
   const cardName = document.getElementById('cardName').value.trim() || 'Yapı Kredi kart';
   const autoName = cardName + ' (taksitler)';
-  const totalDebt = Math.round((parsedData.totalDebt + parsedData.sumProv) * 100) / 100;
+  const totalDebt = calcTotalCardTl(parsedData);
   const statusBox = document.getElementById('statusBox');
   const saveBtn = document.getElementById('saveBtn');
 
@@ -936,7 +1131,32 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     }
     await setDoc(mRef, mData);
 
-    await setDoc(doc(db, 'statements', ym), parsedData.statement);
+    // Dövizli işlemleri güncel kur ile TL'ye çevirip statement'a kaydet
+    const finalItems = parsedData.tx.map(x => {
+      const c = x.cur || 'TL';
+      if (c === 'TL') return { d: x.d, n: x.n, a: x.origAmt, t: x.t, k: x.k, card: x.card, cat: x.cat };
+      const tlAmt = r2(x.origAmt * (fxRates[c] || 1));
+      return {
+        d: x.d,
+        n: `${x.n} (${fmtCur(x.origAmt, c)})`,
+        a: tlAmt,
+        origAmt: x.origAmt,
+        cur: c,
+        t: x.t,
+        k: x.k,
+        card: x.card,
+        cat: x.cat
+      };
+    }).sort((a, b) => b.a - a.a);
+
+    const statement = {
+      items: finalItems,
+      prev: parsedData.prevDebt || 0,
+      tot: totalDebt,
+      over: r2(finalItems.filter(x => x.t !== 'B').reduce((s, x) => s + x.a, 0)),
+      at: new Date().toLocaleString('tr-TR')
+    };
+    await setDoc(doc(db, 'statements', ym), statement);
 
     const instList = parsedData.installments.map((t, i) => ({
       id: Date.now() + i + 1,
@@ -952,7 +1172,7 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     for (const t of instList) {
       for (let i = 1; i <= t.k; i++) {
         const mm = addM(ym, i);
-        loads[mm] = Math.round(((loads[mm] || 0) + t.a) * 100) / 100;
+        loads[mm] = r2((loads[mm] || 0) + t.a);
       }
     }
 
@@ -985,7 +1205,7 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
       }
     }
 
-    statusBox.textContent = `Kaydedildi! Dönem: ${ym} | Borç: ${fmtTl(totalDebt)} | Taksit: ${instList.length} adet | Ekstre: ${parsedData.tx.length} işlem | Gelecek: ${futureSaved} ay.`;
+    statusBox.textContent = `Kaydedildi! Dönem: ${ym} | Borç: ${fmtTl(totalDebt)} | Taksit: ${instList.length} adet | Ekstre: ${finalItems.length} işlem | Gelecek: ${futureSaved} ay.`;
     setTimeout(() => location.reload(), 800);
   } catch (err) {
     statusBox.textContent = 'Kayıt hatası: ' + err.message;
